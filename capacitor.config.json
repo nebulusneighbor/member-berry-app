@@ -1,0 +1,8 @@
+{
+  "appId": "io.github.nebulusneighbor.retain",
+  "appName": "Retain",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#14161c"
+  }
+}

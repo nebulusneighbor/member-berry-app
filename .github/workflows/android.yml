@@ -1,0 +1,87 @@
+name: Android APK
+
+# Builds an installable APK on every push to main and publishes it to a rolling
+# "latest" pre-release, so the newest build is always one tap away on the phone.
+#
+# Signing: if the repo secrets ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD /
+# ANDROID_KEY_ALIAS are set, the APK is signed with that stable key, so new builds
+# install as updates and keep your progress. Without them a throwaway debug key is
+# used, and each build would need an uninstall first (which wipes local data).
+# See docs/ANDROID.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - name: Build web app
+        run: npm run build
+
+      - name: Create / sync Android project
+        run: |
+          if [ ! -d android ]; then npx cap add android; fi
+          npx cap sync android
+          # Monotonic version so every CI build installs as an update.
+          sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/; s/versionName \"[^\"]+\"/versionName \"0.1.${{ github.run_number }}\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+
+      - name: Build signed release APK
+        if: env.KEYSTORE_B64 != ''
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          (cd android && ./gradlew --no-daemon assembleRelease)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          IN=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$BT/zipalign" -f -p 4 "$IN" aligned.apk
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.keystore" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --out Retain.apk aligned.apk
+          "$BT/apksigner" verify Retain.apk
+          echo "SIGNED=stable key" >> "$GITHUB_ENV"
+
+      - name: Build debug APK (no signing secrets set)
+        if: env.KEYSTORE_B64 == ''
+        run: |
+          (cd android && ./gradlew --no-daemon assembleDebug)
+          cp android/app/build/outputs/apk/debug/app-debug.apk Retain.apk
+          echo "SIGNED=throwaway debug key — uninstall before installing a new build" >> "$GITHUB_ENV"
+          echo "::warning::APK signed with a throwaway debug key. Set ANDROID_KEYSTORE_* secrets (docs/ANDROID.md) so updates keep your data."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Retain-apk
+          path: Retain.apk
+
+      - name: Publish rolling "latest" pre-release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag -y || true
+          gh release create latest Retain.apk --prerelease --target "$GITHUB_SHA" \
+            --title "Retain (latest build #${{ github.run_number }})" \
+            --notes "Built from ${GITHUB_SHA::7}. Signed with: ${SIGNED}. On your phone: download Retain.apk and open it (allow installs from your browser if asked)."

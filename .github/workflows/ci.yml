@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Unit tests
+        run: npm test
+      - name: Validate content
+        run: npm run validate
+      - name: Build web app
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: retain-web
+          path: dist/

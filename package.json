@@ -1,0 +1,28 @@
+{
+  "name": "retain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Evidence-based spaced-retrieval study app: learn new topics, then keep them. Starts with OSSU computer science + modern ML.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build:ts": "tsc -p tsconfig.json",
+    "test": "npm run build:ts && node --test build/tests/*.test.js",
+    "validate": "npm run build:ts && node scripts/build-content.mjs --check",
+    "build": "npm run build:ts && node scripts/build-content.mjs && node scripts/build-web.mjs",
+    "serve": "npm run build && node scripts/serve.mjs",
+    "android:init": "npm run build && npx cap add android",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@types/node": "^22.0.0",
+    "typescript": "~6.0.2"
+  }
+}
