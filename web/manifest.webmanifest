@@ -1,6 +1,6 @@
 {
-  "name": "Retain — learn it, keep it",
-  "short_name": "Retain",
+  "name": "Member Berry — learn it, keep it",
+  "short_name": "MemberBerry",
   "description": "Spaced retrieval practice for computer science and machine learning.",
   "start_url": "./",
   "scope": "./",

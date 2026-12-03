@@ -18,4 +18,4 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404).end("not found");
   }
-}).listen(port, "0.0.0.0", () => console.log(`Retain at http://localhost:${port}`));
+}).listen(port, "0.0.0.0", () => console.log(`Member Berry at http://localhost:${port}`));

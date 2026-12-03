@@ -19,7 +19,7 @@ export function serialize(state: AppState): string {
 export function deserialize(raw: string | null): AppState {
   if (!raw) return emptyState();
   const parsed = JSON.parse(raw) as Partial<AppState>;
-  if (typeof parsed !== "object" || parsed === null) throw new Error("Not a Retain backup");
+  if (typeof parsed !== "object" || parsed === null) throw new Error("Not a Member Berry backup");
   const base = emptyState();
   return {
     schemaVersion: CURRENT_SCHEMA,
@@ -41,7 +41,7 @@ export class MemoryStorage implements StorageAdapter {
 }
 
 export class LocalStorageAdapter implements StorageAdapter {
-  constructor(private key = "retain.state.v1") {}
+  constructor(private key = "memberberry.state.v1") {}
   async load() {
     return globalThis.localStorage?.getItem(this.key) ?? null;
   }

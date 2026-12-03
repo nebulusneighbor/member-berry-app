@@ -1,4 +1,4 @@
-# The learning science behind Retain
+# The learning science behind Member Berry
 
 Every feature maps to a finding from peer-reviewed research. When a feature is a
 heuristic rather than a direct finding, this page says so.

@@ -1,6 +1,6 @@
 {
-  "appId": "io.github.nebulusneighbor.retain",
-  "appName": "Retain",
+  "appId": "io.github.nebulusneighbor.memberberry",
+  "appName": "Member Berry",
   "webDir": "dist",
   "android": {
     "backgroundColor": "#14161c"

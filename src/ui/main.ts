@@ -135,7 +135,7 @@ function viewHome(): string {
         <p>New concepts start with a <em>guess</em> (even wrong guesses help), then a short lesson, then you recall it a few cards later. Answer from memory before revealing, and grade yourself honestly.</p></div>`;
 
   return `
-    <header class="top"><h1>Retain</h1>${s ? `<span class="streak">🔥 ${s}</span>` : ""}</header>
+    <header class="top"><h1>Member Berry</h1>${s ? `<span class="streak">🔥 ${s}</span>` : ""}</header>
     ${intro}
     <div class="card today">
       <div class="today-nums">
@@ -375,7 +375,7 @@ function viewSettings(): string {
       <button class="danger" data-action="reset">Reset all progress</button>
       <p class="muted small">Progress is stored on this device. Export regularly; the review log is also what a personalized memory model will be fitted on.</p>
     </div>
-    <p class="muted small center">Retain v0.1 · content from OSSU and linked sources</p>`;
+    <p class="muted small center">Member Berry v0.1 · content from OSSU and linked sources</p>`;
 }
 
 // ---------- actions ----------
@@ -517,7 +517,7 @@ function exportBackup() {
   const blob = new Blob([serialize(ctx.state)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `retain-backup-${dayKey(Date.now())}.json`;
+  a.download = `memberberry-backup-${dayKey(Date.now())}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }

@@ -59,22 +59,22 @@ jobs:
           IN=android/app/build/outputs/apk/release/app-release-unsigned.apk
           "$BT/zipalign" -f -p 4 "$IN" aligned.apk
           "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.keystore" --ks-pass env:KEYSTORE_PASSWORD \
-            --ks-key-alias "$KEY_ALIAS" --out Retain.apk aligned.apk
-          "$BT/apksigner" verify Retain.apk
+            --ks-key-alias "$KEY_ALIAS" --out MemberBerry.apk aligned.apk
+          "$BT/apksigner" verify MemberBerry.apk
           echo "SIGNED=stable key" >> "$GITHUB_ENV"
 
       - name: Build debug APK (no signing secrets set)
         if: env.KEYSTORE_B64 == ''
         run: |
           (cd android && ./gradlew --no-daemon assembleDebug)
-          cp android/app/build/outputs/apk/debug/app-debug.apk Retain.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk MemberBerry.apk
           echo "SIGNED=throwaway debug key — uninstall before installing a new build" >> "$GITHUB_ENV"
           echo "::warning::APK signed with a throwaway debug key. Set ANDROID_KEYSTORE_* secrets (docs/ANDROID.md) so updates keep your data."
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Retain-apk
-          path: Retain.apk
+          name: MemberBerry-apk
+          path: MemberBerry.apk
 
       - name: Publish rolling "latest" pre-release
         if: github.ref == 'refs/heads/main'
@@ -82,6 +82,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --cleanup-tag -y || true
-          gh release create latest Retain.apk --prerelease --target "$GITHUB_SHA" \
-            --title "Retain (latest build #${{ github.run_number }})" \
-            --notes "Built from ${GITHUB_SHA::7}. Signed with: ${SIGNED}. On your phone: download Retain.apk and open it (allow installs from your browser if asked)."
+          gh release create latest MemberBerry.apk --prerelease --target "$GITHUB_SHA" \
+            --title "Member Berry (latest build #${{ github.run_number }})" \
+            --notes "Built from ${GITHUB_SHA::7}. Signed with: ${SIGNED}. On your phone: download MemberBerry.apk and open it (allow installs from your browser if asked)."

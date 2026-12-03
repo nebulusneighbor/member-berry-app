@@ -1,4 +1,4 @@
-# Retain
+# Member Berry 🫐
 
 A study app for **learning** new topics and then **keeping** them, built directly on
 the learning-science evidence for spaced retrieval practice. It starts with computer
@@ -36,7 +36,7 @@ for the research behind each feature.
 
 ## Get it on your phone
 
-- **APK**: every push to `main` builds `Retain.apk` and attaches it to the
+- **APK**: every push to `main` builds `MemberBerry.apk` and attaches it to the
   [`latest` release](../../releases/tag/latest). Download it on the phone and open it.
   Set up a signing key once so updates keep your progress: [docs/ANDROID.md](docs/ANDROID.md).
 - **PWA** (optional): enable GitHub Pages (Settings → Pages → Source: GitHub Actions),

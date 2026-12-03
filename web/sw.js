@@ -1,6 +1,6 @@
 // Offline-first service worker for the PWA build. __BUILD__ is replaced at build time
 // so each deploy gets a fresh cache.
-const CACHE = "retain-__BUILD__";
+const CACHE = "memberberry-__BUILD__";
 const SHELL = ["./", "index.html", "styles.css", "manifest.webmanifest", "content/bundle.json", "__ASSETS__"];
 
 self.addEventListener("install", (e) => {

@@ -1,5 +1,5 @@
 {
-  "name": "retain",
+  "name": "member-berry",
   "version": "0.1.0",
   "private": true,
   "description": "Evidence-based spaced-retrieval study app: learn new topics, then keep them. Starts with OSSU computer science + modern ML.",

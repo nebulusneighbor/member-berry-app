@@ -6,7 +6,7 @@ The web app is wrapped with [Capacitor](https://capacitorjs.com/) and built by t
 
 ## Installing on your phone
 
-1. On the phone, open the repo's **Releases → latest** page and download `Retain.apk`.
+1. On the phone, open the repo's **Releases → latest** page and download `MemberBerry.apk`.
 2. Open the download. If Android asks, allow your browser to *install unknown apps*.
 3. Later builds install as updates over the existing app, as long as signing is set up (below).
 
@@ -18,9 +18,9 @@ you'd have to uninstall between versions, which deletes your progress. Create a 
 once and store it as repository secrets:
 
 ```sh
-keytool -genkeypair -v -keystore retain.keystore -alias retain \
+keytool -genkeypair -v -keystore memberberry.keystore -alias memberberry \
   -keyalg RSA -keysize 2048 -validity 10000
-base64 -w0 retain.keystore   # on macOS: base64 -i retain.keystore
+base64 -w0 memberberry.keystore   # on macOS: base64 -i memberberry.keystore
 ```
 
 Add these under GitHub → Settings → Secrets and variables → Actions:
@@ -29,9 +29,9 @@ Add these under GitHub → Settings → Secrets and variables → Actions:
 |---|---|
 | `ANDROID_KEYSTORE_BASE64` | the base64 output |
 | `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
-| `ANDROID_KEY_ALIAS` | `retain` |
+| `ANDROID_KEY_ALIAS` | `memberberry` |
 
-Keep `retain.keystore` backed up somewhere safe, outside the repo. It is gitignored.
+Keep `memberberry.keystore` backed up somewhere safe, outside the repo. It is gitignored.
 
 ## Your data
 
