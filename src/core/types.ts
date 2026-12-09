@@ -121,6 +121,50 @@ export interface Settings {
   decks: Record<string, DeckSettings>;
 }
 
+/** "Learn" = every concept seen at least once; "master" = every concept graduated to kept. */
+export type TopicTarget = "learn" | "master";
+
+export interface TopicGoal {
+  id: string;
+  deckId: string;
+  target: TopicTarget;
+  /** Day key (YYYY-MM-DD) by which the target should be reached. */
+  by: string;
+  /** Day key the goal was set; pace is measured from here. */
+  since: string;
+  /** Concepts already counting toward the target when the goal was set. */
+  startDone: number;
+}
+
+export interface Goals {
+  /** Cards answered per day (reviews + new recalls). 0 = no daily target. */
+  dailyCards: number;
+  /** Study days per week (Mon–Sun). */
+  daysPerWeek: number;
+  /** Implementation intention: when/where/after what you'll study. */
+  plan: string;
+  /** Why it matters; shown back on the Today page. */
+  why: string;
+  topics: TopicGoal[];
+  /** When goals were first saved (null = never set up). */
+  setAt: number | null;
+}
+
+/** End-of-week reflection: the accountability loop. */
+export interface WeeklyCheckin {
+  /** Day key of the Monday that started the week being reviewed. */
+  week: string;
+  rating: 1 | 2 | 3 | 4 | 5;
+  note: string;
+  t: number;
+}
+
+/** A user-added link to lecture material (slides, recordings, notes) for a deck or concept. */
+export interface UserLink {
+  title: string;
+  url: string;
+}
+
 export interface AppState {
   schemaVersion: number;
   settings: Settings;
@@ -128,4 +172,8 @@ export interface AppState {
   log: ReviewEvent[];
   /** Day key -> number of new concepts introduced (enforces newPerDay). */
   newIntroduced: Record<string, number>;
+  goals: Goals;
+  checkins: WeeklyCheckin[];
+  /** Deck id or concept id -> the user's own lecture links. */
+  links: Record<string, UserLink[]>;
 }

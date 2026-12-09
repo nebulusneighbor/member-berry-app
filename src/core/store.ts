@@ -1,7 +1,7 @@
 // Persistence behind a small interface so the Android build can swap
 // localStorage for Capacitor Preferences/SQLite without touching the engine.
 
-import { defaultSettings, emptyState } from "./scheduler.js";
+import { defaultGoals, defaultSettings, emptyState } from "./scheduler.js";
 import type { AppState } from "./types.js";
 
 export interface StorageAdapter {
@@ -27,6 +27,13 @@ export function deserialize(raw: string | null): AppState {
     items: parsed.items ?? base.items,
     log: Array.isArray(parsed.log) ? parsed.log : base.log,
     newIntroduced: parsed.newIntroduced ?? base.newIntroduced,
+    goals: {
+      ...defaultGoals(),
+      ...(parsed.goals ?? {}),
+      topics: Array.isArray(parsed.goals?.topics) ? parsed.goals.topics : [],
+    },
+    checkins: Array.isArray(parsed.checkins) ? parsed.checkins : [],
+    links: parsed.links && typeof parsed.links === "object" ? parsed.links : {},
   };
 }
 

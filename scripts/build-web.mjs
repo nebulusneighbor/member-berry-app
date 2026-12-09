@@ -44,6 +44,22 @@ for (const [from, to] of vendor) {
   await cp(join(three, from), join(dist, to));
 }
 
+// Anthropic SDK for "Ask Claude": bundled once into a single browser module (the
+// app itself stays bundler-free; the import map points "@anthropic-ai/sdk" here).
+const { build: esbuild } = await import("esbuild");
+await esbuild({
+  stdin: { contents: 'export { default, Anthropic } from "@anthropic-ai/sdk";', resolveDir: root, loader: "js" },
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  target: "es2022",
+  minify: true,
+  legalComments: "inline",
+  outfile: join(dist, "vendor", "anthropic", "sdk.js"),
+  logLevel: "warning",
+});
+vendor.push(["", "vendor/anthropic/sdk.js"]);
+
 try {
   await stat(join(dist, "content", "bundle.json"));
 } catch {

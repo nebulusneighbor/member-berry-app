@@ -41,6 +41,43 @@ following Cepeda et al. (2008). The **Progress** tab shows a calibration table:
 predicted recall vs. what actually happened. See [docs/LEARNING_SCIENCE.md](docs/LEARNING_SCIENCE.md)
 for the research behind each feature.
 
+## Goals, pace and accountability
+
+The **Today** page works out what you need from what you've done recently:
+
+- **Daily and weekly targets**: cards per day and study days per week, a goal streak,
+  and a week strip showing which days you hit the target.
+- **Topic goals**: "learn" (see every concept) or "master" (every concept kept) a topic
+  by a date. Each goal shows where linear pace says you should be today, your recent
+  pace and a projected finish date. Sessions put goal topics' new concepts first,
+  raise the daily new-concept allowance when a goal needs it, and pull in
+  prerequisites from other topics (e.g. Calculus 1 before Calculus 2).
+- **Nudges**: a missed daily target, days off in a row, a weekly target slipping out of reach,
+  a goal falling behind, a review backlog pausing new learning.
+- **Focus**: weak spots (recent misses, "hard" grades, fading recall) with a one-tap
+  drill, plus concepts learned in the last three days.
+- **Weekly check-in**: rate last week and write what got in the way. A when-and-where
+  study plan and your "why" are shown back to you.
+
+## Ask Claude
+
+After revealing an answer (or on any concept page), **Ask Claude** opens a chat that
+sees the lesson, the question, the answer, what you typed and the lecture links. It
+can check your answer, explain why, go deeper or quiz you. **Talk through my progress**
+gives Claude your goals and last two weeks so it can coach you and help re-plan.
+
+It uses your own Anthropic API key (Settings → Claude; create one in the Claude
+Console). The key is stored only on that device, is never in backups, and is sent
+only to `api.anthropic.com`. Choose the model (Opus 5.5 by default) and thinking
+effort in Settings. If a safety classifier declines, the API's server-side fallback
+retries the request on another model.
+
+## Lecture material
+
+Every concept links to its source course. After a review you can reopen the lesson
+inline and follow the lecture links. On any topic or concept page you can add your own
+links, such as slides, recordings or notes. Links are part of your backup.
+
 ## Get it on your phone
 
 - **APK**: every push to `main` builds `MemberBerry.apk` and attaches it to the
@@ -74,12 +111,13 @@ npm run serve      # build and serve dist/ at http://localhost:5173
 npm run android:apk  # local APK (needs Android SDK + JDK 21)
 ```
 
-No framework and no bundler: TypeScript compiles to native ES modules. The only
-dev dependencies are TypeScript and Capacitor.
+No framework and no bundler for the app: TypeScript compiles to native ES modules.
+Vendored libraries load through an import map: three.js for the 3D viewers, and the
+Anthropic SDK, which esbuild bundles once into `dist/vendor/anthropic/sdk.js`.
 
 ```
 content/decks/*.md   topic decks (Markdown — see docs/CONTENT_FORMAT.md)
-src/core/            engine: memory model, scheduler, session policy, parser, stats, storage
+src/core/            engine: memory model, scheduler, session policy, goals/pace, parser, stats, storage
 src/ui/              mobile-first UI (vanilla TS)
 web/                 HTML shell, styles, manifest, service worker, icons
 scripts/             content + web build, preview server

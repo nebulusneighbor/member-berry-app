@@ -9,6 +9,7 @@
 import { dayKey, deckSettingsFor, hash01, newItemState, type Scheduler } from "./scheduler.js";
 import type { AppState, Concept, Grade, ItemState, Prompt } from "./types.js";
 import type { ContentIndex } from "./content.js";
+import { goalQuotas } from "./goals.js";
 
 export type Step =
   | { type: "pretest"; conceptId: string; promptId: string }
@@ -27,11 +28,17 @@ export function planSession(
   index: ContentIndex,
   scheduler: Scheduler,
   now: number,
-  opts: { maxNew?: number; deckFilter?: string[] } = {},
+  opts: { maxNew?: number; deckFilter?: string[]; focus?: string[] } = {},
 ): SessionPlan {
   const { settings } = state;
+  // A focus drill reviews exactly the given (already seen) concepts, due or not.
+  if (opts.focus) {
+    const reviews = opts.focus.filter((id) => index.concepts.has(id) && state.items[id] && state.items[id].phase !== "new");
+    return { reviews, newConcepts: [], dueTotal: reviews.length };
+  }
   const deckOk = (deckId: string) =>
-    deckSettingsFor(settings, deckId).enabled && (!opts.deckFilter || opts.deckFilter.includes(deckId));
+    (deckSettingsFor(settings, deckId).enabled || !!opts.deckFilter?.includes(deckId)) &&
+    (!opts.deckFilter || opts.deckFilter.includes(deckId));
 
   const due: { id: string; priority: number }[] = [];
   for (const item of Object.values(state.items)) {
@@ -49,36 +56,87 @@ export function planSession(
 
   const today = dayKey(now);
   const introducedToday = state.newIntroduced[today] ?? 0;
-  let newBudget = Math.max(0, settings.newPerDay - introducedToday);
+  // Topic goals can raise today's allowance so the goal stays on pace.
+  const quotas = new Map([...goalQuotas(state, index, now)].filter(([d]) => deckOk(d)));
+  const goalNeed = [...quotas.values()].reduce((a, b) => a + b, 0);
+  let newBudget = Math.max(0, settings.newPerDay - introducedToday, goalNeed);
   if (opts.maxNew !== undefined) newBudget = Math.min(newBudget, opts.maxNew);
   if (due.length >= settings.newItemBacklogLimit) newBudget = 0;
 
-  const newConcepts = pickNewConcepts(state, index, newBudget, deckOk);
+  const dayNumber = Math.round(Date.parse(today + "T12:00:00Z") / 86_400_000);
+  const newConcepts = pickNewConcepts(state, index, newBudget, deckOk, quotas, dayNumber);
   return { reviews, newConcepts, dueTotal: due.length };
 }
 
-/** Round-robin across decks (curriculum order within each) so new learning is spread. */
+/**
+ * Goal decks first (up to today's quota, most urgent first), then round-robin
+ * across decks (curriculum order within each) so new learning is spread.
+ */
 function pickNewConcepts(
   state: AppState,
   index: ContentIndex,
   budget: number,
   deckOk: (deckId: string) => boolean,
+  quotas: Map<string, number> = new Map(),
+  dayNumber = 0,
 ): string[] {
   if (budget <= 0) return [];
   const seen = (id: string) => {
     const it = state.items[id];
     return it !== undefined && it.phase !== "new";
   };
-  const queues = index.decks
-    .filter((d) => deckOk(d.id))
-    .map((d) => d.concepts.filter((c) => !seen(c.id)));
+  const decks = index.decks.filter((d) => deckOk(d.id));
+  const queues = decks.map((d) => d.concepts.filter((c) => !seen(c.id)));
   const picked: string[] = [];
   const pickedSet = new Set<string>();
   const ready = (c: Concept) => c.requires.every((r) => seen(r) || pickedSet.has(r) || !index.concepts.has(r));
+  const take = (c: Concept) => {
+    for (const q of queues) {
+      const i = q.indexOf(c);
+      if (i !== -1) q.splice(i, 1);
+    }
+    picked.push(c.id);
+    pickedSet.add(c.id);
+  };
+  // Next learnable concept for a goal deck: its own next ready concept, or else the
+  // first ready prerequisite it is waiting on (possibly in another deck).
+  const nextForGoal = (q: Concept[]): Concept | null => {
+    const own = q.find(ready);
+    if (own) return own;
+    const visit = (c: Concept, depth: number): Concept | null => {
+      if (depth > 12) return null;
+      for (const r of c.requires) {
+        const pre = index.concepts.get(r);
+        if (!pre || seen(r) || pickedSet.has(r)) continue;
+        if (ready(pre)) return pre;
+        const deeper = visit(pre, depth + 1);
+        if (deeper) return deeper;
+      }
+      return null;
+    };
+    for (const c of q) {
+      const pre = visit(c, 0);
+      if (pre) return pre;
+    }
+    return null;
+  };
+  for (const [deckId, quota] of quotas) {
+    const q = queues[decks.findIndex((d) => d.id === deckId)];
+    if (!q) continue;
+    for (let n = 0; n < quota && picked.length < budget; n++) {
+      const c = nextForGoal(q);
+      if (!c) break;
+      take(c);
+    }
+  }
+  // Rotate the starting deck daily so later decks aren't starved when the budget
+  // is smaller than the number of decks.
+  const offset = decks.length ? dayNumber % decks.length : 0;
+  const rotated = [...queues.slice(offset), ...queues.slice(0, offset)];
   let progress = true;
   while (picked.length < budget && progress) {
     progress = false;
-    for (const q of queues) {
+    for (const q of rotated) {
       if (picked.length >= budget) break;
       const i = q.findIndex(ready);
       if (i === -1) continue;

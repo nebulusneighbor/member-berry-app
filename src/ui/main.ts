@@ -6,10 +6,25 @@ import { buildIndex, type ContentIndex } from "../core/content.js";
 import { DAY_MS } from "../core/memory.js";
 import { dayKey, deckSettingsFor, defaultDeckSettings, Scheduler } from "../core/scheduler.js";
 import { planSession, Session, type Step } from "../core/session.js";
+import {
+  activity,
+  addDays,
+  allGoalProgress,
+  checkinDue,
+  coachingSnapshot,
+  goalStreak,
+  newTopicGoal,
+  nudges,
+  recentlyLearned,
+  weakSpots,
+  weekStatus,
+  type TopicGoalProgress,
+} from "../core/goals.js";
 import { calibration, deckProgress, forecast, streak } from "../core/stats.js";
 import { deserialize, LocalStorageAdapter, serialize, type StorageAdapter } from "../core/store.js";
-import { GRADE_LABELS, type AppState, type ContentBundle, type Grade } from "../core/types.js";
+import { GRADE_LABELS, type AppState, type Concept, type ContentBundle, type Grade, type UserLink } from "../core/types.js";
 import { escapeHtml as esc, renderMarkdown as md } from "./markdown.js";
+import * as tutor from "./tutor.js";
 
 interface Ctx {
   index: ContentIndex;
@@ -21,6 +36,8 @@ interface Ctx {
   revealed: boolean;
   shownAt: number;
   sessionDecks: string[] | null;
+  /** What the learner typed on the current card (kept after reveal, shared with Claude). */
+  scratch: string;
 }
 
 let ctx: Ctx;
@@ -44,10 +61,18 @@ async function boot() {
       revealed: false,
       shownAt: 0,
       sessionDecks: null,
+      scratch: "",
     };
-    window.addEventListener("hashchange", render);
+    window.addEventListener("hashchange", () => {
+      tutor.closeTutor();
+      render();
+    });
     document.addEventListener("click", onClick);
     document.addEventListener("change", onChange);
+    document.addEventListener("input", (e) => {
+      const el = e.target as HTMLElement;
+      if (el.matches("textarea.scratch")) ctx.scratch = (el as HTMLTextAreaElement).value;
+    });
     document.addEventListener("keydown", onKey);
     render();
     registerServiceWorker();
@@ -104,6 +129,7 @@ function render() {
     deck: () => viewDeck(r.arg ?? ""),
     concept: () => viewConcept(r.arg ?? ""),
     atlas: viewAtlas,
+    goals: () => viewGoals(r.arg),
     stats: viewStats,
     settings: viewSettings,
   };
@@ -113,7 +139,7 @@ function render() {
   const nav =
     r.name === "session"
       ? ""
-      : `<nav class="tabs">${tab("home", "Today")}${tab("stats", "Progress")}${tab("settings", "Settings")}</nav>`;
+      : `<nav class="tabs">${tab("home", "Today")}${tab("goals", "Goals")}${tab("stats", "Progress")}${tab("settings", "Settings")}</nav>`;
   viewers?.disposeViewers();
   app().innerHTML = `<main>${body}</main>${nav}`;
   window.scrollTo(0, 0);
@@ -140,10 +166,14 @@ function mount3d() {
 function viewHome(): string {
   const now = Date.now();
   const { state, index, scheduler } = ctx;
+  const g = state.goals;
   const plan = planSession(state, index, scheduler, now);
   const progress = deckProgress(state, index, scheduler, now);
-  const s = streak(state, now);
   const started = Object.values(state.items).some((i) => i.phase !== "new");
+  const today = activity(state, now, 1)[0];
+  const goalsSet = g.setAt !== null;
+  const gs = goalStreak(state, now);
+  const s = streak(state, now);
 
   const decks = progress
     .map((p) => {
@@ -172,26 +202,138 @@ function viewHome(): string {
         <p>Each session mixes <strong>reviews</strong> of what you've learned (scheduled just before you'd forget) with a few <strong>new concepts</strong>.</p>
         <p>New concepts start with a <em>guess</em> (even wrong guesses help), then a short lesson, then you recall it a few cards later. Answer from memory before revealing, and grade yourself honestly.</p></div>`;
 
-  return `
-    <header class="top"><h1>Member Berry</h1>${s ? `<span class="streak">🔥 ${s}</span>` : ""}</header>
-    ${intro}
-    <div class="card today">
-      <div class="today-nums">
-        <div><b>${plan.dueTotal}</b><span>due</span></div>
-        <div><b>${plan.newConcepts.length}</b><span>new today</span></div>
-        <div><b>${forecast(state, now, 2)[1] ?? 0}</b><span>tomorrow</span></div>
-      </div>
-      <button class="primary big" data-action="start" ${
-        plan.reviews.length + plan.newConcepts.length ? "" : "disabled"
-      }>${plan.reviews.length + plan.newConcepts.length ? "Start session" : "All caught up ✓"}</button>
+  const setup = goalsSet
+    ? ""
+    : `<a class="card setup" href="#/goals"><b>🎯 Set your goals</b><span class="muted small">A daily target, study days per week and topic deadlines. Member Berry then paces your sessions and holds you to them.</span></a>`;
+
+  const notes = nudges(state, index, now, plan.dueTotal)
+    .map((n) => {
+      const body = `<span>${esc(n.text)}</span>`;
+      return n.href
+        ? `<a class="nudge ${n.level}" href="${n.href}">${body}<span class="go">›</span></a>`
+        : `<div class="nudge ${n.level}">${body}</div>`;
+    })
+    .join("");
+
+  // Today: progress toward the daily target + what the session will contain.
+  const target = g.dailyCards;
+  const pct = target ? Math.min(100, (100 * today.cards) / target) : 0;
+  const quotas = allGoalProgress(state, index, now).filter((p) => p.quotaToday > 0 && p.status !== "done");
+  const goalNew = plan.newConcepts.filter((id) => quotas.some((q) => id.startsWith(q.goal.deckId + "/"))).length;
+  const todo = plan.reviews.length + plan.newConcepts.length;
+  const todayCard = `<div class="card today">
       ${
-        plan.reviews.length + plan.newConcepts.length === 0
-          ? `<button class="ghost" data-action="start-extra">Learn 3 more new concepts</button>`
+        goalsSet && target
+          ? `<div class="target"><div class="target-head"><b>${today.cards} / ${target}</b> cards today${
+              today.cards >= target ? ` <span class="pill good">goal met ✓</span>` : ""
+            }</div><div class="progress big"><span style="width:${pct}%"></span></div></div>`
           : ""
       }
-    </div>
+      <div class="today-nums">
+        <div><b>${plan.dueTotal}</b><span>due</span></div>
+        <div><b>${plan.newConcepts.length}</b><span>new${goalNew ? ` (${goalNew} for goals)` : ""}</span></div>
+        <div><b>${forecast(state, now, 2)[1] ?? 0}</b><span>tomorrow</span></div>
+      </div>
+      <button class="primary big" data-action="start" ${todo ? "" : "disabled"}>${todo ? "Start session" : "All caught up ✓"}</button>
+      ${todo === 0 ? `<button class="ghost" data-action="start-extra">Learn 3 more new concepts</button>` : ""}
+      ${g.plan ? `<p class="muted small plan-line">Your plan: ${esc(g.plan)}</p>` : ""}
+    </div>`;
+
+  // This week at a glance.
+  let week = "";
+  if (goalsSet) {
+    const wk = weekStatus(state, now);
+    const tk = dayKey(now);
+    const dots = wk.days
+      .map((d, i) => {
+        const cls = d.future ? "future" : d.met ? "met" : d.cards ? "partial" : d.day === tk ? "today" : "missed";
+        return `<div class="wday ${cls}" title="${d.day}: ${d.cards} cards"><span>${"MTWTFSS"[i]}</span><i></i></div>`;
+      })
+      .join("");
+    week = `<div class="card week"><div class="week-head"><b>This week</b><span class="muted small">${wk.metDays}/${wk.target} goal days · ${wk.cards} cards</span></div><div class="wdays">${dots}</div></div>`;
+  }
+
+  // Topic goals.
+  const goalCards = allGoalProgress(state, index, now).map((p) => goalProgressHtml(p)).join("");
+
+  // Focus: what to review.
+  const weak = weakSpots(state, index, scheduler, now, 5);
+  const recent = recentlyLearned(state, index, now, 3).slice(0, 6);
+  const focus =
+    weak.length || recent.length
+      ? `<h2 class="section">Focus</h2><div class="card focus">
+        ${
+          weak.length
+            ? `<p class="muted small">Weak spots from your recent reviews:</p><ul class="weak">${weak
+                .map(
+                  (w) =>
+                    `<li><a href="#/concept/${encodeURIComponent(w.conceptId)}">${esc(w.title)}</a><small>${esc(
+                      deckTitle(w.deckId),
+                    )} · ${esc(w.reasons.join(", "))}</small></li>`,
+                )
+                .join("")}</ul>
+              <button data-action="drill" data-ids="${esc(weak.map((w) => w.conceptId).join(","))}">🎯 Drill these ${weak.length}</button>`
+            : ""
+        }
+        ${
+          recent.length
+            ? `<p class="muted small">Learned in the last 3 days (reread if shaky):</p><div class="chip-list">${recent
+                .map((r) => `<a class="chip" href="#/concept/${encodeURIComponent(r.concept.id)}">${esc(r.concept.title)}</a>`)
+                .join("")}</div>`
+            : ""
+        }
+      </div>`
+      : "";
+
+  const streakPill = goalsSet ? (gs ? `<span class="streak" title="Days in a row meeting your daily goal">🎯 ${gs}</span>` : "") : s ? `<span class="streak">🔥 ${s}</span>` : "";
+  return `
+    <header class="top"><h1>Member Berry</h1>${streakPill}</header>
+    ${intro}${setup}
+    ${notes ? `<div class="nudges">${notes}</div>` : ""}
+    ${todayCard}
+    ${week}
+    ${goalCards ? `<h2 class="section">Goals</h2><div class="goal-list">${goalCards}</div>` : ""}
+    ${focus}
+    ${
+      goalsSet
+        ? `<button class="ghost wide" data-action="coach">💬 Talk through my progress with Claude</button>`
+        : ""
+    }
+    ${g.why ? `<p class="why">“${esc(g.why)}”</p>` : ""}
     <h2 class="section">Topics</h2>
     <div class="decks">${decks}</div>`;
+}
+
+const deckTitle = (id: string) => ctx.index.decks.find((d) => d.id === id)?.title ?? id;
+
+const STATUS_LABEL: Record<string, string> = {
+  done: "done ✓",
+  ahead: "ahead",
+  "on-track": "on track",
+  behind: "behind",
+  overdue: "overdue",
+};
+
+function goalProgressHtml(p: TopicGoalProgress, withRemove = false): string {
+  const pct = (100 * p.done) / Math.max(1, p.total);
+  const exp = (100 * p.expected) / Math.max(1, p.total);
+  const verb = p.goal.target === "master" ? "Master" : "Learn";
+  const pace =
+    p.status === "done"
+      ? "Goal reached."
+      : p.status === "overdue"
+        ? `Date passed (${p.goal.by}). Set a new date.`
+        : `${p.daysLeft} day${p.daysLeft === 1 ? "" : "s"} left · needs ${p.neededPerDay.toFixed(1)} new/day · recent ${p.recentPerDay.toFixed(1)}/day${
+            p.projected ? ` · at this pace done ${p.projected}` : ""
+          }${p.goal.target === "master" ? ` · ${p.learned}/${p.total} seen` : ""}`;
+  return `<div class="card goal ${p.status}">
+      <div class="goal-head"><a href="#/deck/${encodeURIComponent(p.goal.deckId)}"><b>${verb} ${esc(p.deckTitle)}</b></a>
+        <span class="pill st-${p.status}">${STATUS_LABEL[p.status]}</span>
+        ${withRemove ? `<button class="ghost small" data-action="goal-remove" data-id="${esc(p.goal.id)}" aria-label="Remove goal">✕</button>` : ""}</div>
+      <div class="muted small">${p.done}/${p.total} ${p.goal.target === "master" ? "kept" : "seen"} · by ${esc(p.goal.by)}</div>
+      <div class="bar pace"><span class="seg maint" style="width:${pct}%"></span><i class="expected" style="left:${exp}%" title="Where you should be today"></i></div>
+      <div class="muted small">${pace}</div>
+    </div>`;
 }
 
 function viewSession(): string {
@@ -221,16 +363,12 @@ function viewSession(): string {
 function renderStep(step: Step): string {
   const s = ctx.session!;
   const concept = s.concept(step);
-  const src = concept.source ? ctx.index.resources.get(`${concept.deckId}/${concept.source}`) : undefined;
-  const sourceLink = src
-    ? `<a class="source" href="${esc(src.url)}" target="_blank" rel="noopener">${esc(src.title)} ↗</a>`
-    : "";
 
   if (step.type === "study") {
     return `<h2>${esc(concept.title)}</h2>
       <div class="md">${md(concept.explanation)}</div>
-      ${sourceLink}
-      <div class="actions"><button class="primary" data-action="ack">Got it</button></div>`;
+      ${lectureHtml(concept)}
+      <div class="actions"><button data-action="ask">💬 Ask Claude</button><button class="primary" data-action="ack">Got it</button></div>`;
   }
 
   const prompt = s.prompt(step)!;
@@ -241,16 +379,26 @@ function renderStep(step: Step): string {
     apply: "Work it out before revealing.",
     compare: "Contrast them before revealing.",
   };
+  const mine = ctx.scratch.trim()
+    ? `<div class="mine"><div class="label">${step.type === "pretest" ? "Your guess" : "Your answer"}</div><div class="pre">${esc(ctx.scratch.trim())}</div></div>`
+    : "";
   const answer = ctx.revealed
-    ? `<div class="answer"><div class="label">Answer</div><div class="md">${md(prompt.answer)}</div>${
-        step.type === "recall" ? sourceLink : ""
-      }</div>`
+    ? `${mine}<div class="answer"><div class="label">Answer</div><div class="md">${md(prompt.answer)}</div></div>
+      ${
+        step.type === "recall"
+          ? `<div class="ask-row">${
+              ctx.scratch.trim() ? `<button class="small" data-action="ask" data-ask="check">Check my answer with Claude</button>` : ""
+            }<button class="small" data-action="ask" data-ask="why">💬 Ask Claude</button></div>
+            <details class="lesson"><summary>📖 Review the lesson</summary><div class="md">${md(concept.explanation)}</div></details>
+            ${lectureHtml(concept)}`
+          : ""
+      }`
     : "";
   const scratch = ctx.revealed
     ? ""
     : `<textarea class="scratch" rows="3" placeholder="${
         step.type === "pretest" ? "Your guess (optional)" : "Type your answer (optional)"
-      }"></textarea>`;
+      }">${esc(ctx.scratch)}</textarea>`;
 
   let actions: string;
   if (!ctx.revealed) {
@@ -314,6 +462,7 @@ function viewDeck(deckId: string): string {
         `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)} ↗</a><small>${esc(r.origin)}</small></li>`,
     )
     .join("");
+  const deckGoal = allGoalProgress(ctx.state, ctx.index, now).find((p) => p.goal.deckId === deck.id);
   return `
     <header class="top"><a href="#/home" class="back">‹</a><h1>${esc(deck.title)}</h1></header>
     <p class="muted">${esc(deck.description)}</p>
@@ -324,8 +473,10 @@ function viewDeck(deckId: string): string {
       }> Include in daily sessions</label>
       ${deck.explore === "brain" ? `<a class="button" href="#/atlas">🧠 Explore the 3D brain atlas</a>` : ""}
     </div>
-    <h2 class="section">Resources</h2>
-    <ul class="resources">${resources}</ul>
+    ${deckGoal ? goalProgressHtml(deckGoal) : `<a class="button wide" href="#/goals/${encodeURIComponent(deck.id)}">🎯 Set a goal for this topic</a>`}
+    <h2 class="section">Lecture material</h2>
+    <ul class="resources">${resources}${userLinksHtml(deck.id)}</ul>
+    ${addLinkForm(deck.id, "Add your own lecture slides, recordings or notes for this topic")}
     <h2 class="section">Concepts (${deck.concepts.length})</h2>
     <ul class="concepts">${rows}</ul>`;
 }
@@ -345,11 +496,215 @@ function viewConcept(id: string): string {
   return `
     <header class="top"><a href="#/deck/${encodeURIComponent(deck.id)}" class="back">‹</a><h1>${esc(c.title)}</h1></header>
     <p class="muted small">${esc(deck.title)}${c.tags.length ? " · " + c.tags.map(esc).join(", ") : ""}</p>
-    <article class="card study-card"><div class="md">${md(c.explanation)}</div>${
-      src ? `<a class="source" href="${esc(src.url)}" target="_blank" rel="noopener">${esc(src.title)} ↗</a>` : ""
-    }</article>
+    <article class="card study-card"><div class="md">${md(c.explanation)}</div>
+      <div class="actions"><button data-action="ask" data-concept="${esc(c.id)}">💬 Ask Claude about this</button></div></article>
+    <h2 class="section">Lecture material</h2>
+    <ul class="resources">${
+      src
+        ? `<li><a href="${esc(src.url)}" target="_blank" rel="noopener">${esc(src.title)} ↗</a><small>${esc(src.origin)} · source for this concept</small></li>`
+        : ""
+    }${userLinksHtml(c.id)}${userLinksHtml(deck.id, "your topic link")}</ul>
+    ${addLinkForm(c.id, "Pin a lecture link to this concept (e.g. the slide deck or the timestamp in a recording)")}
+    <p class="muted small"><a href="#/deck/${encodeURIComponent(deck.id)}">All ${esc(deck.title)} resources ›</a></p>
     <h2 class="section">Questions</h2>
     <div class="card">${prompts}</div>`;
+}
+
+// ---------- lecture material ----------
+
+const isUrl = (u: string) => /^https?:\/\/\S+$/i.test(u);
+
+/** The concept's source plus the learner's own links for the concept and its topic. */
+function lectureLinks(c: Concept): (UserLink & { origin: string })[] {
+  const out: (UserLink & { origin: string })[] = [];
+  const src = c.source ? ctx.index.resources.get(`${c.deckId}/${c.source}`) : undefined;
+  if (src) out.push({ title: src.title, url: src.url, origin: src.origin });
+  for (const l of ctx.state.links[c.id] ?? []) out.push({ ...l, origin: "your link" });
+  for (const l of ctx.state.links[c.deckId] ?? []) out.push({ ...l, origin: "your topic link" });
+  return out;
+}
+
+function lectureHtml(c: Concept): string {
+  const links = lectureLinks(c);
+  if (!links.length) return "";
+  return `<div class="lecture"><span class="muted small">Lecture material:</span> ${links
+    .map((l) => `<a class="source" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title)} ↗</a>`)
+    .join(" ")} <a class="small" href="#/concept/${encodeURIComponent(c.id)}">add a link</a></div>`;
+}
+
+function userLinksHtml(key: string, label = "your link"): string {
+  return (ctx.state.links[key] ?? [])
+    .map(
+      (l, i) =>
+        `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title)} ↗</a><small>${label}
+          <button class="ghost small" data-action="link-remove" data-key="${esc(key)}" data-i="${i}" aria-label="Remove link">✕</button></small></li>`,
+    )
+    .join("");
+}
+
+function addLinkForm(key: string, hint: string): string {
+  return `<details class="add-link"><summary>+ Add lecture link</summary>
+    <div class="form" data-link-form="${esc(key)}">
+      <p class="muted small">${esc(hint)}.</p>
+      <label>Title <input name="title" placeholder="Week 3 slides"></label>
+      <label>URL <input name="url" type="url" placeholder="https://…"></label>
+      <button data-action="link-add" data-key="${esc(key)}">Save link</button>
+    </div></details>`;
+}
+
+// ---------- Claude ----------
+
+function conceptContext(c: Concept, card?: { question: string; answer: string; kind: string }): string {
+  const deck = ctx.index.decks.find((d) => d.id === c.deckId)!;
+  const parts = [
+    `Topic: ${deck.title} (${deck.track})`,
+    `Concept: ${c.title}`,
+    `Lesson text:\n${c.explanation}`,
+  ];
+  if (card) {
+    parts.push(`Flashcard (${card.kind}) question:\n${card.question}`, `Flashcard answer:\n${card.answer}`);
+    parts.push(`Learner's typed answer:\n${ctx.scratch.trim() || "(they didn't type one)"}`);
+  } else {
+    const qs = c.prompts.filter((p) => p.kind !== "pretest").map((p) => `- Q: ${p.question}\n  A: ${p.answer}`);
+    if (qs.length) parts.push(`Practice questions on this concept:\n${qs.join("\n")}`);
+  }
+  const it = ctx.state.items[c.id];
+  if (it && it.phase !== "new")
+    parts.push(
+      `Learner's record on this concept: ${it.reps} reviews, ${it.lapses} lapses, phase "${it.phase}", predicted recall now ${Math.round(
+        ctx.scheduler.retrievability(it, Date.now()) * 100,
+      )}%.`,
+    );
+  const links = lectureLinks(c);
+  if (links.length) parts.push(`Lecture material:\n${links.map((l) => `- ${l.title} (${l.origin}): ${l.url}`).join("\n")}`);
+  return parts.join("\n\n");
+}
+
+function askAboutCard(kind?: string) {
+  const s = ctx.session;
+  const step = s?.current;
+  if (!s || !step) return;
+  const c = s.concept(step);
+  const p = s.prompt(step);
+  const card = p && ctx.revealed ? { question: p.question, answer: p.answer, kind: p.kind } : undefined;
+  const starters = card
+    ? [
+        ...(ctx.scratch.trim() ? [{ label: "Check my answer", prompt: "Check my answer against the card's answer. What did I get right, what did I miss?" }] : []),
+        { label: "Why is this the answer?", prompt: "Why is this the answer? Walk me through the reasoning." },
+        { label: "Go deeper", prompt: "Go deeper: what's the underlying mechanism or idea here, and what do people commonly get wrong?" },
+        { label: "Another example", prompt: "Give me a different concrete example of this." },
+        { label: "Quiz me", prompt: "Ask me one probing question about this, wait for my answer, then give feedback." },
+      ]
+    : [
+        { label: "Explain it differently", prompt: "Explain this concept a different way, with an analogy." },
+        { label: "Worked example", prompt: "Walk me through a worked example." },
+        { label: "Why does it matter?", prompt: "Why does this matter, and where does it come up?" },
+      ];
+  const first = kind === "check" ? starters[0].prompt : undefined;
+  tutor.openTutor({ key: `card:${c.id}`, title: c.title, context: conceptContext(c, card), starters, mode: "tutor" }, first);
+}
+
+function askAboutConcept(id: string) {
+  const c = ctx.index.concepts.get(id);
+  if (!c) return;
+  tutor.openTutor({
+    key: `concept:${c.id}`,
+    title: c.title,
+    context: conceptContext(c),
+    mode: "tutor",
+    starters: [
+      { label: "Explain it differently", prompt: "Explain this concept a different way, with an analogy." },
+      { label: "Go deeper", prompt: "Go deeper than the lesson: the mechanism, edge cases and common misconceptions." },
+      { label: "Worked example", prompt: "Walk me through a worked example." },
+      { label: "Connect it", prompt: "How does this connect to the other topics I'm studying?" },
+      { label: "Quiz me", prompt: "Quiz me on this one question at a time, with feedback after each answer." },
+    ],
+  });
+}
+
+function openCoach() {
+  const now = Date.now();
+  const plan = planSession(ctx.state, ctx.index, ctx.scheduler, now);
+  tutor.openTutor({
+    key: "coach",
+    title: "Your goals and recent study",
+    context: coachingSnapshot(ctx.state, ctx.index, ctx.scheduler, now, plan.dueTotal),
+    mode: "coach",
+    starters: [
+      { label: "How am I doing?", prompt: "How am I doing against my goals? Be honest." },
+      { label: "Plan my week", prompt: "Plan my study for the next 7 days so I stay on pace." },
+      { label: "I fell behind", prompt: "I've fallen behind. Help me make a realistic catch-up plan." },
+      { label: "Adjust my goals", prompt: "Are my goals realistic given my recent pace? Suggest specific adjustments." },
+    ],
+  });
+}
+
+// ---------- goals ----------
+
+function viewGoals(preselectDeck?: string): string {
+  const now = Date.now();
+  const { state, index } = ctx;
+  const g = state.goals;
+  const progress = allGoalProgress(state, index, now);
+  const defaultBy = addDays(dayKey(now), 30);
+  const due = checkinDue(state, now);
+  let checkin = "";
+  if (due) {
+    const wk = weekStatus(state, now, 1);
+    const goalLines = progress
+      .map((p) => `<li>${p.goal.target === "master" ? "Master" : "Learn"} ${esc(p.deckTitle)}: ${p.done}/${p.total} (${STATUS_LABEL[p.status]})</li>`)
+      .join("");
+    checkin = `<h2 class="section">Weekly check-in</h2>
+      <div class="card checkin form" data-week="${due}">
+        <p><b>Week of ${due}:</b> ${wk.metDays}/${wk.target} goal days, ${wk.studyDays} study days, ${wk.cards} cards.</p>
+        ${goalLines ? `<ul class="small">${goalLines}</ul>` : ""}
+        <label>How did the week go?</label>
+        <div class="rating">${[1, 2, 3, 4, 5]
+          .map((r) => `<label><input type="radio" name="rating" value="${r}" ${r === 3 ? "checked" : ""}><span>${["😞", "😕", "😐", "🙂", "😄"][r - 1]}</span></label>`)
+          .join("")}</div>
+        <label>What got in the way, and what will you do differently this week?
+          <textarea name="note" rows="3" placeholder="e.g. Skipped two evenings after late shifts. I'll study at lunch on those days."></textarea></label>
+        <button class="primary" data-action="checkin-save">Save check-in</button>
+      </div>`;
+  }
+  const history = [...state.checkins]
+    .sort((a, b) => b.t - a.t)
+    .slice(0, 6)
+    .map((c) => `<li><b>${c.week}</b> ${["😞", "😕", "😐", "🙂", "😄"][c.rating - 1]} <span class="muted">${esc(c.note)}</span></li>`)
+    .join("");
+  const deckOpts = index.decks
+    .map((d) => `<option value="${esc(d.id)}" ${d.id === preselectDeck ? "selected" : ""}>${esc(d.title)}</option>`)
+    .join("");
+  return `
+    <header class="top"><h1>Goals</h1>${g.setAt !== null ? `<span class="streak">🎯 ${goalStreak(state, now)}</span>` : ""}</header>
+    ${checkin}
+    <h2 class="section">Habit</h2>
+    <div class="card form goals-form">
+      <label>Cards per day <input type="number" name="dailyCards" min="0" max="500" value="${g.dailyCards}"></label>
+      <p class="muted small">Every answered card counts (reviews and new). 20–40 is a sustainable daily habit for most people.</p>
+      <label>Study days per week <select name="daysPerWeek">${[1, 2, 3, 4, 5, 6, 7]
+        .map((n) => `<option value="${n}" ${n === g.daysPerWeek ? "selected" : ""}>${n}</option>`)
+        .join("")}</select></label>
+      <label>My plan: when and where will I study?
+        <textarea name="plan" rows="2" placeholder="After my morning coffee, at my desk, before opening email.">${esc(g.plan)}</textarea></label>
+      <p class="muted small">A specific when-and-where plan makes you far more likely to follow through (Gollwitzer, 1999). It's shown on the Today page.</p>
+      <label>Why this matters to me
+        <textarea name="why" rows="2" placeholder="I want neuroanatomy solid before my qualifying exam.">${esc(g.why)}</textarea></label>
+      <button class="primary" data-action="goals-save">${g.setAt === null ? "Set goals" : "Save"}</button>
+    </div>
+    <h2 class="section">Topic goals</h2>
+    ${progress.map((p) => goalProgressHtml(p, true)).join("") || `<p class="muted small">No topic goals yet. Add one and your sessions will prioritize that topic's new concepts to keep you on pace.</p>`}
+    <div class="card form goal-add">
+      <label>Topic <select name="deck">${deckOpts}</select></label>
+      <label>Goal <select name="target">
+        <option value="learn">Learn every concept (see each at least once)</option>
+        <option value="master">Master every concept (each graduated to "kept")</option></select></label>
+      <label>By <input type="date" name="by" value="${defaultBy}" min="${dayKey(now)}"></label>
+      <label class="toggle"><input type="checkbox" name="exam"> It's an exam or deadline: tighten review spacing for that date</label>
+      <button data-action="goal-add">Add topic goal</button>
+    </div>
+    ${g.setAt !== null ? `<button class="ghost wide" data-action="coach">💬 Talk through my goals with Claude</button>` : ""}
+    ${history ? `<h2 class="section">Past check-ins</h2><div class="card"><ul class="checkins">${history}</ul></div>` : ""}`;
 }
 
 function viewAtlas(): string {
@@ -402,6 +757,7 @@ function viewStats(): string {
 
 function viewSettings(): string {
   const st = ctx.state.settings;
+  const claude = tutor.loadConfig();
   const deckRows = ctx.index.decks
     .map((d) => {
       const ds = deckSettingsFor(st, d.id);
@@ -435,6 +791,21 @@ function viewSettings(): string {
     <h2 class="section">Topics</h2>
     <div class="card">${deckRows}
       <p class="muted small">A deadline (e.g. an exam or talk) shortens gaps to suit the date (Cepeda et al., 2008).</p></div>
+    <h2 class="section">Claude</h2>
+    <div class="card form">
+      <p class="muted small">"Ask Claude" on cards and concept pages, and the goals coach, use your own Anthropic API key.
+        ${claude.apiKey ? `Key saved: <code>${esc(claude.apiKey.slice(0, 10))}…${esc(claude.apiKey.slice(-4))}</code>` : "No key saved yet."}</p>
+      <label>API key <input type="password" data-claude="apiKey" autocomplete="off" placeholder="${claude.apiKey ? "Replace key…" : "sk-ant-…"}"></label>
+      <label>Model <select data-claude="model">${tutor.MODELS.map(
+        (m) => `<option value="${m.id}" ${m.id === claude.model ? "selected" : ""}>${esc(m.label)}</option>`,
+      ).join("")}</select></label>
+      <label>Thinking effort <select data-claude="effort">${(["low", "medium", "high"] as const)
+        .map((e) => `<option value="${e}" ${e === claude.effort ? "selected" : ""}>${e}</option>`)
+        .join("")}</select></label>
+      <p class="muted small">Higher effort gives more careful answers but is slower and costs more. Get a key in the
+        <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console ↗</a>. It's stored only on this device, is never included in backups, and is sent only to Anthropic.</p>
+      ${claude.apiKey ? `<button class="danger" data-action="claude-forget">Remove key from this device</button>` : ""}
+    </div>
     <h2 class="section">Your data</h2>
     <div class="card row-actions">
       <button data-action="export">Export backup (file)</button>
@@ -448,10 +819,10 @@ function viewSettings(): string {
 
 // ---------- actions ----------
 
-function startSession(opts: { deckFilter?: string[]; extraNew?: number } = {}) {
+function startSession(opts: { deckFilter?: string[]; extraNew?: number; focus?: string[] } = {}) {
   const now = Date.now();
   const { state, index, scheduler } = ctx;
-  let plan = planSession(state, index, scheduler, now, { deckFilter: opts.deckFilter });
+  let plan = planSession(state, index, scheduler, now, { deckFilter: opts.deckFilter, focus: opts.focus });
   if (opts.extraNew) {
     // Temporarily raise today's allowance for an explicit "learn more" request.
     const saved = state.settings.newPerDay;
@@ -465,11 +836,14 @@ function startSession(opts: { deckFilter?: string[]; extraNew?: number } = {}) {
   }
   ctx.session = new Session(state, index, scheduler, plan);
   ctx.revealed = false;
+  ctx.scratch = "";
   ctx.shownAt = Date.now();
   go("#/session");
 }
 
 function advanceRender() {
+  tutor.closeTutor();
+  ctx.scratch = "";
   ctx.revealed = false;
   ctx.shownAt = Date.now();
   save();
@@ -493,6 +867,81 @@ function onClick(e: Event) {
       return startSession({ extraNew: 3 });
     case "start-deck":
       return startSession({ deckFilter: [el.dataset.deck!], extraNew: 0 });
+    case "drill":
+      return startSession({ focus: (el.dataset.ids ?? "").split(",").filter(Boolean) });
+    case "ask":
+      if (el.dataset.concept) return askAboutConcept(el.dataset.concept);
+      return askAboutCard(el.dataset.ask);
+    case "coach":
+      return openCoach();
+    case "claude-forget": {
+      const cfg = tutor.loadConfig();
+      cfg.apiKey = "";
+      tutor.saveConfig(cfg);
+      return render();
+    }
+    case "link-add": {
+      const key = el.dataset.key!;
+      const form = el.closest<HTMLElement>("[data-link-form]")!;
+      const title = (form.querySelector<HTMLInputElement>("[name=title]")!.value || "").trim();
+      const url = (form.querySelector<HTMLInputElement>("[name=url]")!.value || "").trim();
+      if (!isUrl(url)) return alert("Enter a full link starting with https://");
+      (ctx.state.links[key] ??= []).push({ title: title || url.replace(/^https?:\/\//, "").slice(0, 60), url });
+      save();
+      return render();
+    }
+    case "link-remove": {
+      const list = ctx.state.links[el.dataset.key!];
+      if (!list || !confirm("Remove this link?")) return;
+      list.splice(Number(el.dataset.i), 1);
+      if (!list.length) delete ctx.state.links[el.dataset.key!];
+      save();
+      return render();
+    }
+    case "goals-save": {
+      const f = el.closest<HTMLElement>(".goals-form")!;
+      const val = (n: string) => (f.querySelector(`[name=${n}]`) as HTMLInputElement).value;
+      const g = ctx.state.goals;
+      g.dailyCards = clampInt(val("dailyCards"), 0, 500);
+      g.daysPerWeek = clampInt(val("daysPerWeek"), 1, 7);
+      g.plan = val("plan").trim();
+      g.why = val("why").trim();
+      g.setAt ??= Date.now();
+      save();
+      return go("#/home");
+    }
+    case "goal-add": {
+      const f = el.closest<HTMLElement>(".goal-add")!;
+      const val = (n: string) => (f.querySelector(`[name=${n}]`) as HTMLInputElement).value;
+      const by = val("by");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(by) || by < dayKey(Date.now())) return alert("Pick a date from today on.");
+      const deckId = val("deck");
+      const target = val("target") === "master" ? "master" : "learn";
+      const now = Date.now();
+      const g = ctx.state.goals;
+      g.topics = g.topics.filter((t) => !(t.deckId === deckId && t.target === target));
+      g.topics.push(newTopicGoal(ctx.state, ctx.index, deckId, target, by, now));
+      g.setAt ??= now;
+      const ds = (ctx.state.settings.decks[deckId] ??= defaultDeckSettings());
+      ds.enabled = true; // a goal on a paused topic would never move
+      if ((f.querySelector("[name=exam]") as HTMLInputElement).checked) ds.deadline = new Date(by + "T23:59:00").toISOString();
+      save();
+      return render();
+    }
+    case "goal-remove": {
+      if (!confirm("Remove this goal?")) return;
+      ctx.state.goals.topics = ctx.state.goals.topics.filter((t) => t.id !== el.dataset.id);
+      save();
+      return render();
+    }
+    case "checkin-save": {
+      const f = el.closest<HTMLElement>(".checkin")!;
+      const rating = Number((f.querySelector("[name=rating]:checked") as HTMLInputElement | null)?.value ?? 3) as 1 | 2 | 3 | 4 | 5;
+      const note = (f.querySelector("[name=note]") as HTMLTextAreaElement).value.trim();
+      ctx.state.checkins.push({ week: f.dataset.week!, rating, note, t: Date.now() });
+      save();
+      return render();
+    }
     case "reveal":
       ctx.revealed = true;
       return render();
@@ -533,6 +982,18 @@ function onClick(e: Event) {
 
 function onChange(e: Event) {
   const el = e.target as HTMLInputElement | HTMLSelectElement;
+  if (el.dataset.claude) {
+    const cfg = tutor.loadConfig();
+    const k = el.dataset.claude;
+    if (k === "apiKey") {
+      if (!el.value.trim()) return;
+      cfg.apiKey = el.value.trim();
+    } else if (k === "model") cfg.model = el.value;
+    else if (k === "effort") cfg.effort = el.value as tutor.TutorConfig["effort"];
+    tutor.saveConfig(cfg);
+    if (k === "apiKey") render();
+    return;
+  }
   if (el.dataset.actionChange === "import") {
     void importBackup(el as HTMLInputElement);
     return;
@@ -566,8 +1027,8 @@ function onChange(e: Event) {
 }
 
 function onKey(e: KeyboardEvent) {
-  if (route().name !== "session" || !ctx.session || ctx.session.done) return;
-  if ((e.target as HTMLElement).closest("textarea, input, select, .viewer3d")) return;
+  if (route().name !== "session" || !ctx.session || ctx.session.done || tutor.isOpen()) return;
+  if ((e.target as HTMLElement).closest("textarea, input, select, button, .viewer3d")) return;
   if (e.key === "Escape") document.querySelector(".figure.zoomed")?.classList.remove("zoomed");
   const step = ctx.session.current!;
   if (e.key === " " || e.key === "Enter") {

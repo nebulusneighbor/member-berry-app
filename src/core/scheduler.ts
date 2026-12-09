@@ -15,6 +15,7 @@ import type {
   Concept,
   DeckSettings,
   EventKind,
+  Goals,
   Grade,
   ItemState,
   ReviewEvent,
@@ -66,8 +67,21 @@ export function defaultSettings(): Settings {
   };
 }
 
+export function defaultGoals(): Goals {
+  return { dailyCards: 20, daysPerWeek: 5, plan: "", why: "", topics: [], setAt: null };
+}
+
 export function emptyState(): AppState {
-  return { schemaVersion: 1, settings: defaultSettings(), items: {}, log: [], newIntroduced: {} };
+  return {
+    schemaVersion: 1,
+    settings: defaultSettings(),
+    items: {},
+    log: [],
+    newIntroduced: {},
+    goals: defaultGoals(),
+    checkins: [],
+    links: {},
+  };
 }
 
 export function deckSettingsFor(settings: Settings, deckId: string): DeckSettings {

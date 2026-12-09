@@ -195,8 +195,12 @@ test("planSession: respects newPerDay, prerequisites, round-robin across decks",
   const state = emptyState();
   state.settings.newPerDay = 3;
   const plan = planSession(state, index, new Scheduler(), T0);
-  // "second" requires "first"; once "first" is picked it becomes eligible in the next round-robin pass
-  assert.deepEqual(plan.newConcepts, ["alpha/first", "beta/b1", "alpha/second"]);
+  // Round-robin across decks (the starting deck rotates daily); "second" requires
+  // "first", so it can only come after it.
+  assert.equal(plan.newConcepts.length, 3);
+  assert.ok(plan.newConcepts.includes("alpha/first") && plan.newConcepts.includes("beta/b1"));
+  assert.ok(!plan.newConcepts.includes("alpha/second") || plan.newConcepts.indexOf("alpha/second") > plan.newConcepts.indexOf("alpha/first"));
+  assert.notEqual(plan.newConcepts[0].split("/")[0], plan.newConcepts[1].split("/")[0], "alternates decks");
   state.settings.newPerDay = 4;
   const plan4 = planSession(state, index, new Scheduler(), T0);
   assert.ok(plan4.newConcepts.includes("alpha/second"));
@@ -223,10 +227,12 @@ test("session: pretest -> study -> delayed recall; misses are re-asked", () => {
   const session = new Session(state, index, sched, plan, () => now);
 
   const types = session.queue.map((s) => `${s.type}:${s.conceptId}`);
-  assert.equal(types[0], "pretest:alpha/first");
-  assert.equal(types[1], "study:alpha/first");
-  const studyAt = types.indexOf("study:alpha/first");
-  const recallAt = types.indexOf("recall:alpha/first");
+  const lead = "alpha/first";
+  const preAt = types.indexOf(`pretest:${lead}`);
+  assert.ok(preAt >= 0 && preAt <= 1, "new concepts open the session");
+  assert.equal(types[preAt + 1], `study:${lead}`);
+  const studyAt = types.indexOf(`study:${lead}`);
+  const recallAt = types.indexOf(`recall:${lead}`);
   assert.ok(recallAt > studyAt + 1, "recall should not immediately follow study");
   types.forEach((t, i) => {
     if (t.startsWith("pretest:")) assert.equal(types[i + 1], t.replace("pretest:", "study:"), "pretest must lead straight into its lesson");
