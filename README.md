@@ -66,11 +66,24 @@ sees the lesson, the question, the answer, what you typed and the lecture links.
 can check your answer, explain why, go deeper or quiz you. **Talk through my progress**
 gives Claude your goals and last two weeks so it can coach you and help re-plan.
 
-It uses your own Anthropic API key (Settings → Claude; create one in the Claude
-Console). The key is stored only on that device, is never in backups, and is sent
-only to `api.anthropic.com`. Choose the model (Opus 5.5 by default) and thinking
-effort in Settings. If a safety classifier declines, the API's server-side fallback
-retries the request on another model.
+Two ways to connect (Settings → Claude):
+
+- **Claude Code on this computer** (no key): a small local bridge passes each chat to
+  the Claude Code CLI in headless mode (`claude -p`), so it uses the login you already
+  have there, such as a Google sign-in to your Claude plan. Run it with `npm run bridge`,
+  or install it as a systemd user service with `scripts/install-bridge.sh`
+  (`--uninstall` removes it). It listens only on `127.0.0.1:8787` and answers only the
+  Member Berry site and localhost. Claude runs with every tool and MCP server turned off,
+  so it can only talk. Chats are saved as Claude Code sessions in
+  `~/.local/share/member-berry/bridge`, so `cd` there and run `claude --resume` to
+  continue one in the terminal. The bridge isn't reachable from your phone.
+- **API key** (works anywhere): your own Anthropic API key, created in the Claude
+  Console. It's stored only on that device, is never in backups, and is sent only to
+  `api.anthropic.com`. If a safety classifier declines, the API's server-side
+  fallback retries the request on another model.
+
+"Auto" uses the bridge when it's running and the key otherwise. Choose the model
+(Opus 5.5 by default) and thinking effort in Settings.
 
 ## Lecture material
 

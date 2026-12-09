@@ -1,9 +1,10 @@
 // "Ask Claude": a chat drawer for talking through an answer, going deeper on a
-// concept, or getting coaching on goals. Runs entirely in the browser with the
-// learner's own Anthropic API key (stored on this device only, never in backups).
-//
-// The SDK is vendored as one browser module (see scripts/build-web.mjs) and
-// loaded lazily the first time a chat is sent.
+// concept, or getting coaching on goals. Two ways to reach Claude:
+//  - Claude Code on this computer, through scripts/claude-bridge.mjs on
+//    127.0.0.1: uses the CLI's existing login (your Claude plan), no key;
+//  - the learner's own Anthropic API key (stored on this device only, never in
+//    backups), calling the API directly with the vendored SDK.
+// "Auto" uses the bridge when it answers, otherwise the key.
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { escapeHtml as esc, renderMarkdown as md } from "./markdown.js";
@@ -32,16 +33,47 @@ export const MODELS = [
   { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (fastest, cheapest)" },
 ];
 
+export type Backend = "auto" | "bridge" | "api";
+
 export interface TutorConfig {
   apiKey: string;
   model: string;
   effort: "low" | "medium" | "high";
+  backend: Backend;
+}
+
+export const BRIDGE_URL = "http://127.0.0.1:8787";
+
+let bridgeUp: boolean | null = null;
+let bridgeChecked = 0;
+
+/** Is the Claude Code bridge running on this computer? (cached for 20 s) */
+export async function checkBridge(force = false): Promise<boolean> {
+  if (!force && bridgeUp !== null && Date.now() - bridgeChecked < 20_000) return bridgeUp;
+  try {
+    const r = await fetch(`${BRIDGE_URL}/health`, { signal: AbortSignal.timeout(1200), cache: "no-store" });
+    bridgeUp = r.ok && (await r.json()).bridge === 1;
+  } catch {
+    bridgeUp = false;
+  }
+  bridgeChecked = Date.now();
+  return bridgeUp;
+}
+
+export const bridgeKnown = () => bridgeUp;
+
+/** Which backend a send would use right now (null = nothing configured). */
+async function resolveBackend(cfg: TutorConfig): Promise<"bridge" | "api" | null> {
+  if (cfg.backend === "api") return cfg.apiKey ? "api" : null;
+  if (cfg.backend === "bridge") return (await checkBridge()) ? "bridge" : null;
+  if (await checkBridge()) return "bridge";
+  return cfg.apiKey ? "api" : null;
 }
 
 const CFG_KEY = "memberberry.claude.v1";
 
 export function loadConfig(): TutorConfig {
-  const base: TutorConfig = { apiKey: "", model: MODELS[0].id, effort: "medium" };
+  const base: TutorConfig = { apiKey: "", model: MODELS[0].id, effort: "medium", backend: "auto" };
   try {
     return { ...base, ...JSON.parse(localStorage.getItem(CFG_KEY) ?? "{}") };
   } catch {
@@ -76,6 +108,9 @@ How to respond:
 interface Thread {
   topic: TutorTopic;
   messages: MessageParam[];
+  /** Claude Code session id when chatting through the bridge. */
+  bridgeSession: string | null;
+  backend: "bridge" | "api" | null;
   /** What the drawer shows (the API history also holds thinking blocks). */
   view: { role: "user" | "assistant" | "error"; text: string }[];
 }
@@ -92,15 +127,24 @@ export const openKey = () => current?.topic.key ?? null;
 export function openTutor(topic: TutorTopic, ask?: string): void {
   let t = threads.get(topic.key);
   if (!t) {
-    t = { topic, messages: [], view: [] };
+    t = { topic, messages: [], view: [], bridgeSession: null, backend: null };
     threads.set(topic.key, t);
   } else t.topic = topic; // fresher context (e.g. the learner's typed answer)
   current = t;
   ensureDrawer();
   draw();
-  if (ask && loadConfig().apiKey) void send(ask);
-  else (drawer!.querySelector("textarea") as HTMLTextAreaElement | null)?.focus();
+  const opened = t;
+  void resolveBackend(loadConfig()).then((b) => {
+    if (current !== opened) return;
+    via = b;
+    draw();
+    if (ask && b) void send(ask);
+    else (drawer?.querySelector("textarea.tutor-text") as HTMLTextAreaElement | null)?.focus();
+  });
 }
+
+/** Backend shown in the drawer (resolved when it opens). */
+let via: "bridge" | "api" | null | undefined;
 
 export function closeTutor(): void {
   running?.abort();
@@ -135,12 +179,17 @@ function draw() {
   const cfg = loadConfig();
   drawer.classList.add("open");
   document.body.classList.add("tutor-open");
+  const viaLabel = via === "bridge" ? " · via Claude Code" : via === "api" ? " · via API key" : "";
   const head = `<header class="tutor-head">
-      <div><b>${t.topic.mode === "coach" ? "Coach" : "Ask Claude"}</b><div class="muted small">${esc(t.topic.title)}</div></div>
+      <div><b>${t.topic.mode === "coach" ? "Coach" : "Ask Claude"}</b><div class="muted small">${esc(t.topic.title)}${viaLabel}</div></div>
       ${t.view.length ? `<button class="ghost small" data-tutor="clear" title="Start over">New chat</button>` : ""}
       <button class="ghost small" data-tutor="close" aria-label="Close">✕</button></header>`;
 
-  if (!cfg.apiKey) {
+  if (via === undefined) {
+    drawer.innerHTML = `${head}<div class="tutor-log"><p class="muted small">Connecting…</p></div>`;
+    return;
+  }
+  if (via === null) {
     drawer.innerHTML = `${head}<div class="tutor-log">${setupForm(cfg)}</div>`;
     return;
   }
@@ -179,7 +228,11 @@ function draw() {
 
 function setupForm(cfg: TutorConfig): string {
   return `<div class="tutor-setup">
-    <p>To chat with Claude, paste an Anthropic API key. You can create one in the
+    <p><b>On a computer with Claude Code:</b> start the Member Berry bridge and Ask Claude uses your Claude Code login (your Claude plan), with no key. In the app folder run</p>
+    <pre><code>npm run bridge</code></pre>
+    <p class="muted small">or install it as a background service with <code>scripts/install-bridge.sh</code>. Then <button class="small" data-tutor="retry">try again</button></p>
+    ${cfg.backend === "bridge" ? `<p class="muted small">Settings → Claude is set to Claude Code only.</p>` : ""}
+    <p><b>Anywhere (e.g. your phone):</b> paste an Anthropic API key. You can create one in the
       <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console ↗</a>. Usage is billed to that key.</p>
     <form data-tutor-form="setup" class="form">
       <label>API key <input type="password" name="apiKey" autocomplete="off" placeholder="sk-ant-…" required></label>
@@ -198,6 +251,14 @@ function onDrawerClick(e: Event) {
   switch (el.dataset.tutor) {
     case "close":
       return closeTutor();
+    case "retry":
+      via = undefined;
+      draw();
+      void checkBridge(true).then(() => resolveBackend(loadConfig())).then((b) => {
+        via = b;
+        draw();
+      });
+      return;
     case "stop":
       running?.abort();
       return;
@@ -205,6 +266,7 @@ function onDrawerClick(e: Event) {
       running?.abort();
       current.messages = [];
       current.view = [];
+      current.bridgeSession = null;
       return draw();
     case "starter":
       return void send(current.topic.starters[Number(el.dataset.i)].prompt);
@@ -219,7 +281,9 @@ function onDrawerSubmit(e: Event) {
     const cfg = loadConfig();
     cfg.apiKey = String(data.get("apiKey") ?? "").trim();
     cfg.model = String(data.get("model") ?? cfg.model);
+    if (cfg.backend === "bridge") cfg.backend = "auto";
     saveConfig(cfg);
+    via = "api";
     return draw();
   }
   const ta = form.querySelector("textarea");
@@ -231,6 +295,15 @@ async function send(text: string) {
   const t = current;
   if (!t || running) return;
   const cfg = loadConfig();
+  const backend = via ?? (await resolveBackend(cfg));
+  if (!backend) return draw();
+  // A thread started on one backend continues there; switching starts fresh.
+  if (t.backend && t.backend !== backend) {
+    t.messages = [];
+    t.bridgeSession = null;
+  }
+  t.backend = backend;
+  if (backend === "bridge") return sendViaBridge(t, text, cfg);
   // Context rides on the first user turn of each thread; history is append-only
   // so the prompt cache and preserved thinking stay valid across turns.
   const content = t.messages.length ? text : `<context>\n${t.topic.context}\n</context>\n\n${text}`;
@@ -297,6 +370,80 @@ async function send(text: string) {
     t.view.push({ role: "error", text: msg });
   } finally {
     if (frame) cancelAnimationFrame(frame);
+    running = null;
+    if (current === t) draw();
+  }
+}
+
+/** Stream a reply from Claude Code through the local bridge (NDJSON lines). */
+async function sendViaBridge(t: Thread, text: string, cfg: TutorConfig) {
+  const first = !t.bridgeSession;
+  const prompt = first ? `<context>\n${t.topic.context}\n</context>\n\n${text}` : text;
+  t.view.push({ role: "user", text }, { role: "assistant", text: "" });
+  const reply = t.view[t.view.length - 1];
+  const ctl = new AbortController();
+  running = { abort: () => ctl.abort() };
+  draw();
+  let frame = 0;
+  const paint = () => {
+    frame = 0;
+    if (current !== t || !drawer) return;
+    const bubbles = drawer.querySelectorAll(".msg.assistant");
+    const last = bubbles[bubbles.length - 1];
+    if (last) last.innerHTML = md(reply.text) || '<span class="typing">Thinking…</span>';
+    const logEl = drawer.querySelector(".tutor-log");
+    if (logEl) logEl.scrollTop = logEl.scrollHeight;
+  };
+  let error: string | null = null;
+  try {
+    const res = await fetch(`${BRIDGE_URL}/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt,
+        system: t.topic.mode === "coach" ? SYSTEM_COACH : SYSTEM_TUTOR,
+        sessionId: t.bridgeSession,
+        model: cfg.model,
+        effort: cfg.effort,
+      }),
+      signal: ctl.signal,
+    });
+    if (!res.ok || !res.body) throw new Error(res.status === 429 ? "Claude Code is busy with another reply. Try again in a moment." : `bridge answered ${res.status}: ${await res.text()}`);
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      let nl;
+      while ((nl = buf.indexOf("\n")) !== -1) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        if (!line.trim()) continue;
+        const ev = JSON.parse(line) as { t: string; text?: string; sessionId?: string; error?: string };
+        if (ev.t === "start" && ev.sessionId) t.bridgeSession = ev.sessionId;
+        else if (ev.t === "delta" && ev.text) {
+          reply.text += ev.text;
+          frame ||= requestAnimationFrame(paint);
+        } else if (ev.t === "done" && ev.error) error = ev.error;
+      }
+    }
+    // If the very first turn failed, the session may not exist yet: start over next time.
+    if (error && first && !reply.text) t.bridgeSession = null;
+  } catch (err) {
+    if (ctl.signal.aborted) error = "Stopped.";
+    else {
+      error = err instanceof TypeError ? "Lost the connection to the Claude Code bridge. Is it still running?" : String(err instanceof Error ? err.message : err);
+      bridgeUp = null;
+    }
+    if (first && !reply.text) t.bridgeSession = null;
+  } finally {
+    if (frame) cancelAnimationFrame(frame);
+    if (error) {
+      if (!reply.text) t.view.pop();
+      const hint = /log ?in|auth|credential/i.test(error) ? " Open a terminal and run `claude` to sign in again." : "";
+      t.view.push({ role: "error", text: error + hint });
+    }
     running = null;
     if (current === t) draw();
   }

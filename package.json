@@ -14,6 +14,7 @@
     "validate": "npm run build:ts && node scripts/build-content.mjs --check",
     "build": "npm run build:ts && node scripts/build-content.mjs && node scripts/build-web.mjs",
     "serve": "npm run build && node scripts/serve.mjs",
+    "bridge": "node scripts/claude-bridge.mjs",
     "android:init": "npm run build && npx cap add android",
     "android:sync": "npm run build && npx cap sync android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug"

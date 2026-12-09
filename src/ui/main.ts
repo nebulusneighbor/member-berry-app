@@ -144,6 +144,11 @@ function render() {
   app().innerHTML = `<main>${body}</main>${nav}`;
   window.scrollTo(0, 0);
   mount3d();
+  const status = document.getElementById("bridge-status");
+  if (status)
+    void tutor.checkBridge(true).then((up) => {
+      status.textContent = up ? "running ✓ (chats use your Claude Code login)" : "not running";
+    });
 }
 
 function mount3d() {
@@ -793,7 +798,18 @@ function viewSettings(): string {
       <p class="muted small">A deadline (e.g. an exam or talk) shortens gaps to suit the date (Cepeda et al., 2008).</p></div>
     <h2 class="section">Claude</h2>
     <div class="card form">
-      <p class="muted small">"Ask Claude" on cards and concept pages, and the goals coach, use your own Anthropic API key.
+      <label>Connection <select data-claude="backend">${(
+        [
+          ["auto", "Auto: Claude Code if running, else API key"],
+          ["bridge", "Claude Code on this computer"],
+          ["api", "API key"],
+        ] as const
+      )
+        .map(([v, l]) => `<option value="${v}" ${v === claude.backend ? "selected" : ""}>${l}</option>`)
+        .join("")}</select></label>
+      <p class="muted small">Claude Code bridge: <span id="bridge-status">checking…</span></p>
+      <p class="muted small"><b>Claude Code</b> uses the login you already have in the Claude Code CLI (e.g. Google sign-in to your Claude plan), with no key. Start it on this computer with <code>npm run bridge</code> in the app folder, or install it as a background service with <code>scripts/install-bridge.sh</code>. It isn't reachable from your phone.</p>
+      <p class="muted small"><b>API key</b> works anywhere.
         ${claude.apiKey ? `Key saved: <code>${esc(claude.apiKey.slice(0, 10))}…${esc(claude.apiKey.slice(-4))}</code>` : "No key saved yet."}</p>
       <label>API key <input type="password" data-claude="apiKey" autocomplete="off" placeholder="${claude.apiKey ? "Replace key…" : "sk-ant-…"}"></label>
       <label>Model <select data-claude="model">${tutor.MODELS.map(
@@ -990,6 +1006,7 @@ function onChange(e: Event) {
       cfg.apiKey = el.value.trim();
     } else if (k === "model") cfg.model = el.value;
     else if (k === "effort") cfg.effort = el.value as tutor.TutorConfig["effort"];
+    else if (k === "backend") cfg.backend = el.value as tutor.Backend;
     tutor.saveConfig(cfg);
     if (k === "apiKey") render();
     return;
