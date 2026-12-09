@@ -1,6 +1,9 @@
 // Tiny, safe markdown subset for card text: paragraphs, fenced code, inline
-// code, **bold**, *italic*, [links](https://…), and - / 1. lists.
+// code, **bold**, *italic*, [links](https://…), and - / 1. lists, plus block
+// images (`![caption](media/…)`) and 3D viewers (`::3d model key=value`).
 // Everything is HTML-escaped first; no raw HTML passes through.
+
+import { parseImageLine, parseModelLine } from "../core/media.js";
 
 export function escapeHtml(s: string): string {
   return s
@@ -50,6 +53,26 @@ export function renderMarkdown(src: string): string {
       while (i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i++]);
       const lang = fence[1] ? ` data-lang="${escapeHtml(fence[1])}"` : "";
       html.push(`<pre${lang}><code>${escapeHtml(body.join("\n"))}</code></pre>`);
+      continue;
+    }
+    const img = /^\s*!\[/.test(line) ? parseImageLine(line) : null;
+    if (img) {
+      flushPara();
+      flushList();
+      const cap = img.alt ? `<figcaption>${inline(img.alt)}</figcaption>` : "";
+      html.push(
+        `<figure class="figure"><img src="${escapeHtml(img.src)}" alt="${escapeHtml(img.alt)}" loading="lazy" data-zoom>${cap}</figure>`,
+      );
+      continue;
+    }
+    const model = /^\s*::3d\b/.test(line) ? parseModelLine(line) : null;
+    if (model) {
+      flushPara();
+      flushList();
+      html.push(
+        `<div class="viewer3d" data-model="${escapeHtml(model.model)}" data-params="${escapeHtml(JSON.stringify(model.params))}">` +
+          `<div class="viewer3d-placeholder">Loading 3D view…</div></div>`,
+      );
       continue;
     }
     const ul = line.match(/^\s*[-*]\s+(.*)$/);

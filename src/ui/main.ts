@@ -24,6 +24,8 @@ interface Ctx {
 }
 
 let ctx: Ctx;
+/** 3D viewers load lazily (three.js is large) and only when a page contains one. */
+let viewers: typeof import("./viewer3d.js") | null = null;
 const app = () => document.getElementById("app")!;
 
 async function boot() {
@@ -58,7 +60,24 @@ function registerServiceWorker() {
   // Skip inside the Capacitor shell (assets are already local) and on plain file URLs.
   const isNative = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
   if ("serviceWorker" in navigator && location.protocol.startsWith("http") && !isNative) {
-    navigator.serviceWorker.register("sw.js").catch(() => {});
+    // Stay current: check for a new deploy on focus and hourly; when a new worker takes
+    // over, reload into it (unless mid-session, in which case the next launch picks it up).
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker
+      .register("sw.js")
+      .then((reg) => {
+        const check = () => void reg.update().catch(() => {});
+        window.addEventListener("focus", check);
+        setInterval(check, 60 * 60 * 1000);
+      })
+      .catch(() => {});
+    let reloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || reloading) return;
+      if (ctx.session && !ctx.session.done) return;
+      reloading = true;
+      location.reload();
+    });
   }
 }
 
@@ -83,6 +102,8 @@ function render() {
     home: viewHome,
     session: viewSession,
     deck: () => viewDeck(r.arg ?? ""),
+    concept: () => viewConcept(r.arg ?? ""),
+    atlas: viewAtlas,
     stats: viewStats,
     settings: viewSettings,
   };
@@ -93,8 +114,25 @@ function render() {
     r.name === "session"
       ? ""
       : `<nav class="tabs">${tab("home", "Today")}${tab("stats", "Progress")}${tab("settings", "Settings")}</nav>`;
+  viewers?.disposeViewers();
   app().innerHTML = `<main>${body}</main>${nav}`;
   window.scrollTo(0, 0);
+  mount3d();
+}
+
+function mount3d() {
+  if (!app().querySelector(".viewer3d")) return;
+  const run = (m: typeof import("./viewer3d.js")) => m.mountViewers(app());
+  if (viewers) return run(viewers);
+  import("./viewer3d.js")
+    .then((m) => {
+      viewers = m;
+      run(m);
+    })
+    .catch((err) => {
+      for (const el of app().querySelectorAll(".viewer3d"))
+        el.innerHTML = `<div class="viewer3d-placeholder">Couldn't load the 3D viewer (${esc(String(err))}).</div>`;
+    });
 }
 
 // ---------- views ----------
@@ -267,7 +305,7 @@ function viewDeck(deckId: string): string {
           due ? `<span class="pill due">due</span>` : ""
         }`;
       }
-      return `<li><span>${esc(c.title)}</span><span class="status">${status}</span></li>`;
+      return `<li><a href="#/concept/${encodeURIComponent(c.id)}">${esc(c.title)}</a><span class="status">${status}</span></li>`;
     })
     .join("");
   const resources = deck.resources
@@ -284,11 +322,41 @@ function viewDeck(deckId: string): string {
       <label class="toggle"><input type="checkbox" data-setting="deck-enabled" data-deck="${esc(deck.id)}" ${
         ds.enabled ? "checked" : ""
       }> Include in daily sessions</label>
+      ${deck.explore === "brain" ? `<a class="button" href="#/atlas">🧠 Explore the 3D brain atlas</a>` : ""}
     </div>
     <h2 class="section">Resources</h2>
     <ul class="resources">${resources}</ul>
     <h2 class="section">Concepts (${deck.concepts.length})</h2>
     <ul class="concepts">${rows}</ul>`;
+}
+
+function viewConcept(id: string): string {
+  const c = ctx.index.concepts.get(id);
+  if (!c) return `<div class="card"><p>Unknown concept.</p><a class="button" href="#/home">Back</a></div>`;
+  const deck = ctx.index.decks.find((d) => d.id === c.deckId)!;
+  const src = c.source ? ctx.index.resources.get(`${c.deckId}/${c.source}`) : undefined;
+  const seen = ctx.state.items[c.id] && ctx.state.items[c.id].phase !== "new";
+  const prompts = seen
+    ? c.prompts
+        .filter((p) => p.kind !== "pretest")
+        .map((p) => `<details class="qa"><summary class="md">${md(p.question)}</summary><div class="md">${md(p.answer)}</div></details>`)
+        .join("")
+    : `<p class="muted small">Questions unlock after you meet this concept in a session (seeing answers first would spoil the retrieval practice).</p>`;
+  return `
+    <header class="top"><a href="#/deck/${encodeURIComponent(deck.id)}" class="back">‹</a><h1>${esc(c.title)}</h1></header>
+    <p class="muted small">${esc(deck.title)}${c.tags.length ? " · " + c.tags.map(esc).join(", ") : ""}</p>
+    <article class="card study-card"><div class="md">${md(c.explanation)}</div>${
+      src ? `<a class="source" href="${esc(src.url)}" target="_blank" rel="noopener">${esc(src.title)} ↗</a>` : ""
+    }</article>
+    <h2 class="section">Questions</h2>
+    <div class="card">${prompts}</div>`;
+}
+
+function viewAtlas(): string {
+  return `
+    <header class="top"><a href="#/deck/neuroanatomy" class="back">‹</a><h1>3D brain atlas</h1></header>
+    <p class="muted small">A schematic model: relations and positions are accurate, shapes are simplified. Turn on X-ray to see deep structures, pick <b>Medial</b> for a midline cut, or tap <b>Quiz me</b>.</p>
+    <div class="viewer3d atlas" data-model="brain" data-mode="atlas" data-params="{}"><div class="viewer3d-placeholder">Loading 3D view…</div></div>`;
 }
 
 function viewStats(): string {
@@ -409,6 +477,11 @@ function advanceRender() {
 }
 
 function onClick(e: Event) {
+  const img = (e.target as HTMLElement).closest<HTMLImageElement>("img[data-zoom]");
+  if (img) {
+    img.closest("figure")?.classList.toggle("zoomed");
+    return;
+  }
   const el = (e.target as HTMLElement).closest<HTMLElement>("[data-action]");
   if (!el) return;
   const action = el.dataset.action;
@@ -494,7 +567,8 @@ function onChange(e: Event) {
 
 function onKey(e: KeyboardEvent) {
   if (route().name !== "session" || !ctx.session || ctx.session.done) return;
-  if ((e.target as HTMLElement).tagName === "TEXTAREA") return;
+  if ((e.target as HTMLElement).closest("textarea, input, select, .viewer3d")) return;
+  if (e.key === "Escape") document.querySelector(".figure.zoomed")?.classList.remove("zoomed");
   const step = ctx.session.current!;
   if (e.key === " " || e.key === "Enter") {
     e.preventDefault();

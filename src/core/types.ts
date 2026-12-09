@@ -41,6 +41,8 @@ export interface Deck {
   title: string;
   track: string;
   description: string;
+  /** Optional explorer linked from the deck page, e.g. "brain" (3D atlas). */
+  explore?: string;
   resources: Resource[];
   concepts: Concept[];
 }

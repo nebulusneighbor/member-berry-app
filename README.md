@@ -1,9 +1,9 @@
 # Member Berry 🫐
 
 A study app for **learning** new topics and then **keeping** them, built directly on
-the learning-science evidence for spaced retrieval practice. It starts with computer
+the learning-science evidence for spaced retrieval practice. It started with computer
 science from the [OSSU curriculum](https://github.com/ossu/computer-science) plus
-modern machine learning, and is designed to grow to any topic.
+modern machine learning, and now also covers neuroanatomy and calculus.
 
 It runs as an installable web app (PWA) and is packaged as an **Android APK** by CI.
 
@@ -14,9 +14,16 @@ It runs as an installable web app (PWA) and is packaged as an **Android APK** by
 | Data Structures & Algorithms | OSSU Core theory (Roughgarden, Algorithms 1–2) | 18 |
 | Math for CS | OSSU Core math (MIT 6.042J, 18.01) + linear algebra, Stat 110 | 19 |
 | ML & Modern Architectures | OSSU ML Specialization + supplementary (d2l, CS224N, key papers) | 26 |
+| Neuroanatomy | OpenStax A&P, Neuroscience Online, Gray's Anatomy plates + **3D brain atlas** | 26 |
+| Calculus 1 | OpenStax Calculus Vol. 1, MIT 18.01SC, Paul's Notes | 21 |
+| Calculus 2 | OpenStax Calculus Vol. 2, Paul's Notes, 3Blue1Brown (**3D solids of revolution**) | 23 |
 
 Each concept has a short lesson, links back to the course or book it comes from, and
-several prompt variants (`pretest`, `recall`, `explain`, `apply`, `compare`).
+several prompt variants (`pretest`, `recall`, `explain`, `apply`, `compare`). Lessons
+can include **pictures** (public-domain Gray's Anatomy plates, generated calculus plots)
+and **interactive 3D**: a schematic brain you can rotate, X-ray, cut at the midline and
+quiz yourself on (`#/atlas`), and solids of revolution with a draggable disk, washer or
+shell slice. Tap any concept on a topic page to reread its lesson.
 
 ## How a session works
 
@@ -39,8 +46,23 @@ for the research behind each feature.
 - **APK**: every push to `main` builds `MemberBerry.apk` and attaches it to the
   [`latest` release](../../releases/tag/latest). Download it on the phone and open it.
   Set up a signing key once so updates keep your progress: [docs/ANDROID.md](docs/ANDROID.md).
-- **PWA** (optional): enable GitHub Pages (Settings → Pages → Source: GitHub Actions),
-  open the site in Chrome, then choose "Add to Home screen".
+- **Web / PWA**: every push to `main` deploys to
+  <https://nebulusneighbor.github.io/member-berry-app/>. Open it in Chrome and choose
+  "Add to Home screen" (phone) or "Install" (desktop).
+
+## Run it on the desktop
+
+The desktop app is the web build opened in an app window, so it updates with every
+push. It checks for a new deploy when focused and reloads into it between sessions.
+On Omarchy:
+
+```sh
+omarchy-webapp-install "Member Berry" https://nebulusneighbor.github.io/member-berry-app/ web/icons/icon-512.png
+```
+
+On other systems, open the URL in Chrome or Edge and use *Install app*. Progress is
+stored per device (browser storage). Use **Settings → Export** to move it between the
+desktop and the phone.
 
 ## Develop
 

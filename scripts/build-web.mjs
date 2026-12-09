@@ -21,6 +21,29 @@ for (const dir of ["core", "ui"]) {
   }
 }
 
+// Card images: content/media -> dist/media
+const media = [];
+const walk = async (dir, rel) => {
+  for (const e of await readdir(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) await walk(join(dir, e.name), `${rel}/${e.name}`);
+    else if (/\.(svg|png|jpe?g|webp)$/i.test(e.name)) media.push(`${rel}/${e.name}`);
+  }
+};
+await walk(join(root, "content", "media"), "media");
+await cp(join(root, "content", "media"), join(dist, "media"), { recursive: true });
+
+// three.js for the 3D viewers, vendored so the app works offline (see the import map in index.html)
+const three = join(root, "node_modules", "three");
+const vendor = [
+  ["build/three.module.js", "vendor/three/three.module.js"],
+  ["build/three.core.js", "vendor/three/three.core.js"],
+  ["examples/jsm/controls/OrbitControls.js", "vendor/three/addons/controls/OrbitControls.js"],
+];
+for (const [from, to] of vendor) {
+  await mkdir(join(dist, to, ".."), { recursive: true });
+  await cp(join(three, from), join(dist, to));
+}
+
 try {
   await stat(join(dist, "content", "bundle.json"));
 } catch {
@@ -31,6 +54,6 @@ const icons = (await readdir(join(dist, "icons"))).map((f) => `icons/${f}`);
 const build = new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
 const sw = (await readFile(join(dist, "sw.js"), "utf8"))
   .replace("__BUILD__", build)
-  .replace('"__ASSETS__"', [...assets, ...icons].map((a) => JSON.stringify(a)).join(", "));
+  .replace('"__ASSETS__"', [...assets, ...icons, ...vendor.map(([, to]) => to), ...media].map((a) => JSON.stringify(a)).join(", "));
 await writeFile(join(dist, "sw.js"), sw);
-console.log(`web build ${build}: ${assets.length} modules -> ${relative(root, dist)}/`);
+console.log(`web build ${build}: ${assets.length} modules, ${media.length} media files -> ${relative(root, dist)}/`);

@@ -136,3 +136,40 @@ button:active { transform: scale(0.98); }
   border-top: 1px solid var(--line); padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); }
 .tabs a { color: var(--muted); padding: 10px 18px; border-radius: 10px; font-weight: 500; }
 .tabs a.active { color: var(--accent); background: var(--surface-2); }
+
+/* Figures (card images): plates and plots are drawn on white, so keep them on a light mat. */
+.figure { margin: 12px 0; text-align: center; }
+.figure img { max-width: 100%; max-height: 340px; background: #fff; border-radius: 10px; padding: 6px; cursor: zoom-in; border: 1px solid var(--line); }
+.figure figcaption { color: var(--muted); font-size: 0.8rem; margin-top: 4px; }
+.figure.zoomed { position: fixed; inset: 0; z-index: 50; margin: 0; background: rgba(0, 0, 0, 0.88); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; padding: 12px; }
+.figure.zoomed img { max-height: 88vh; max-width: 100%; cursor: zoom-out; }
+.figure.zoomed figcaption { color: #ddd; }
+
+/* 3D viewers */
+.viewer3d { margin: 12px 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, var(--surface-2), var(--surface)); }
+.viewer3d-canvas { width: 100%; touch-action: none; }
+.viewer3d-canvas canvas { display: block; }
+.viewer3d-placeholder { padding: 40px 12px; text-align: center; color: var(--muted); font-size: 0.9rem; }
+.viewer3d-ui { padding: 8px 10px 10px; border-top: 1px solid var(--line); font-size: 0.9rem; }
+.v3-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.v3-row select { font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+.v3-toggle { display: flex; gap: 5px; align-items: center; color: var(--muted); }
+.v3-info { margin-top: 8px; min-height: 2.6em; }
+.v3-info button { margin-top: 6px; }
+.v3-slider { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.v3-slider input { flex: 1; min-width: 140px; }
+.v3-list { margin-top: 10px; display: grid; gap: 8px; }
+.v3-sys-title { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 4px; }
+.v3-chip { min-height: 32px; padding: 3px 10px; margin: 0 6px 6px 0; font-size: 0.82rem; border-radius: 99px; }
+.v3-chip i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.v3-chip.on { border-color: var(--accent); color: var(--accent); }
+.viewer3d.atlas { margin-top: 4px; }
+
+/* Concept page */
+.concepts li a { color: var(--text); }
+details.qa { border-bottom: 1px solid var(--line); padding: 8px 0; }
+details.qa:last-child { border-bottom: 0; }
+details.qa summary { cursor: pointer; font-weight: 500; }
+details.qa summary p { display: inline; }
+details.qa > div { margin-top: 8px; }

@@ -1,8 +1,8 @@
 // Parse content/decks/*.md -> dist/content/bundle.json (and validate).
 // Usage: node scripts/build-content.mjs [--check]
-import { readdir, readFile, mkdir, writeFile } from "node:fs/promises";
+import { access, readdir, readFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { parseDeck, validate } from "../build/src/core/content.js";
+import { mediaRefs, parseDeck, validate } from "../build/src/core/content.js";
 
 const root = new URL("..", import.meta.url).pathname;
 const deckDir = join(root, "content", "decks");
@@ -15,6 +15,13 @@ for (const f of files) decks.push(parseDeck(await readFile(join(deckDir, f), "ut
 decks.sort((a, b) => (order.indexOf(a.id) + 1 || 99) - (order.indexOf(b.id) + 1 || 99));
 
 const problems = validate(decks);
+for (const { conceptId, src } of mediaRefs(decks)) {
+  try {
+    await access(join(root, "content", src));
+  } catch {
+    problems.push(`${conceptId}: missing image content/${src}`);
+  }
+}
 if (problems.length) {
   console.error("Content problems:\n  " + problems.join("\n  "));
   process.exit(1);

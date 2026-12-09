@@ -2,6 +2,7 @@
 // into the Deck/Concept model. The same parser runs in the build script and can
 // run in the app later (e.g. importing your own decks on the phone).
 
+import { checkModel, scanMedia } from "./media.js";
 import type { Concept, ContentBundle, Deck, Prompt, PromptKind, Resource } from "./types.js";
 
 const PROMPT_KINDS: PromptKind[] = ["pretest", "recall", "explain", "apply", "compare"];
@@ -151,6 +152,7 @@ export function parseDeck(markdown: string, fileLabel = "deck"): Deck {
     title: front.title,
     track: front.track,
     description: front.description ?? "",
+    ...(front.explore ? { explore: front.explore } : {}),
     resources,
     concepts,
   };
@@ -206,7 +208,22 @@ export function validate(decks: Deck[]): string[] {
     for (const c of d.concepts) {
       for (const r of c.requires) if (!ids.has(r)) problems.push(`${c.id} requires unknown ${r}`);
       if (c.source && !resIds.has(c.source)) problems.push(`${c.id} cites unknown resource ${c.source}`);
+      const media = scanMedia([c.explanation, ...c.prompts.flatMap((p) => [p.question, p.answer])].join("\n"));
+      for (const b of media.bad) problems.push(`${c.id}: ${b}`);
+      for (const m of media.models) for (const p of checkModel(m)) problems.push(`${c.id}: ${p}`);
     }
+    if (d.explore && d.explore !== "brain") problems.push(`${d.id}: unknown explore "${d.explore}"`);
   }
   return problems;
+}
+
+/** Local media files (media/…) referenced by any card, for build-time existence checks. */
+export function mediaRefs(decks: Deck[]): { conceptId: string; src: string }[] {
+  const out: { conceptId: string; src: string }[] = [];
+  for (const d of decks)
+    for (const c of d.concepts) {
+      const text = [c.explanation, ...c.prompts.flatMap((p) => [p.question, p.answer])].join("\n");
+      for (const img of scanMedia(text).images) if (img.src.startsWith("media/")) out.push({ conceptId: c.id, src: img.src });
+    }
+  return out;
 }
