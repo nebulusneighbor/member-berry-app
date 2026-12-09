@@ -70,10 +70,13 @@ Two ways to connect (Settings → Claude):
 
 - **Claude Code on this computer** (no key): a small local bridge passes each chat to
   the Claude Code CLI in headless mode (`claude -p`), so it uses the login you already
-  have there, such as a Google sign-in to your Claude plan. Run it with `npm run bridge`,
-  or install it as a systemd user service with `scripts/install-bridge.sh`
-  (`--uninstall` removes it). It listens only on `127.0.0.1:8787` and answers only the
-  Member Berry site and localhost. Claude runs with every tool and MCP server turned off,
+  have there, such as a Google sign-in to your Claude plan. Install it as a systemd
+  user service with `scripts/install-bridge.sh` (`--uninstall` removes it), or run it
+  once with `npm run bridge`. It also serves the app at `http://127.0.0.1:8787/`,
+  passed through from GitHub Pages so it stays current, and the installer points the
+  desktop launcher there. Browsers block public websites from calling localhost, so
+  open the app from that address. It listens only on `127.0.0.1`, and chat requests
+  are accepted only from the app's own pages. Claude runs with every tool and MCP server turned off,
   so it can only talk. Chats are saved as Claude Code sessions in
   `~/.local/share/member-berry/bridge`, so `cd` there and run `claude --resume` to
   continue one in the terminal. The bridge isn't reachable from your phone.

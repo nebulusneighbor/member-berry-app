@@ -10,6 +10,8 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   systemctl --user disable --now member-berry-bridge.service 2>/dev/null || true
   rm -f "$unit"
   systemctl --user daemon-reload
+  launcher="$HOME/.local/share/applications/Member Berry.desktop"
+  [[ -f "$launcher.bak" ]] && mv "$launcher.bak" "$launcher" && echo "Restored the previous desktop launcher."
   echo "Removed the Member Berry bridge service."
   exit 0
 fi
@@ -39,5 +41,15 @@ systemctl --user daemon-reload
 systemctl --user enable --now member-berry-bridge.service
 sleep 1
 systemctl --user --no-pager --lines=3 status member-berry-bridge.service || true
+
+# Point the desktop launcher at the bridge (same origin as the chat endpoint).
+launcher="$HOME/.local/share/applications/Member Berry.desktop"
+if [[ -f "$launcher" ]] && grep -q "nebulusneighbor.github.io/member-berry-app" "$launcher"; then
+  cp "$launcher" "$launcher.bak"
+  sed -i 's#https://nebulusneighbor.github.io/member-berry-app/\?#http://127.0.0.1:8787/#' "$launcher"
+  echo "Desktop launcher now opens http://127.0.0.1:8787/ (old one saved as $launcher.bak)."
+fi
 echo
-echo "Installed. Check it with: curl -s -H 'Origin: http://localhost' http://127.0.0.1:8787/health"
+echo "Installed. Open Member Berry from the launcher or http://127.0.0.1:8787/"
+echo "Progress is stored per address: to bring progress from the old desktop app, use"
+echo "Settings → Export backup there, then Settings → Import backup in the new one."

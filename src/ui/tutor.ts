@@ -228,9 +228,9 @@ function draw() {
 
 function setupForm(cfg: TutorConfig): string {
   return `<div class="tutor-setup">
-    <p><b>On a computer with Claude Code:</b> start the Member Berry bridge and Ask Claude uses your Claude Code login (your Claude plan), with no key. In the app folder run</p>
-    <pre><code>npm run bridge</code></pre>
-    <p class="muted small">or install it as a background service with <code>scripts/install-bridge.sh</code>. Then <button class="small" data-tutor="retry">try again</button></p>
+    <p><b>On a computer with Claude Code:</b> run the Member Berry bridge and open the app from <a href="http://127.0.0.1:8787/">127.0.0.1:8787</a>. Ask Claude then uses your Claude Code login (your Claude plan), with no key. In the app folder run</p>
+    <pre><code>scripts/install-bridge.sh</code></pre>
+    <p class="muted small">This installs it as a background service and points the desktop launcher at it (or run <code>npm run bridge</code> once). <button class="small" data-tutor="retry">Try again</button></p>
     ${cfg.backend === "bridge" ? `<p class="muted small">Settings → Claude is set to Claude Code only.</p>` : ""}
     <p><b>Anywhere (e.g. your phone):</b> paste an Anthropic API key. You can create one in the
       <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console ↗</a>. Usage is billed to that key.</p>

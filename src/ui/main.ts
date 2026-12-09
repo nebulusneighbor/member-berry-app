@@ -808,7 +808,7 @@ function viewSettings(): string {
         .map(([v, l]) => `<option value="${v}" ${v === claude.backend ? "selected" : ""}>${l}</option>`)
         .join("")}</select></label>
       <p class="muted small">Claude Code bridge: <span id="bridge-status">checking…</span></p>
-      <p class="muted small"><b>Claude Code</b> uses the login you already have in the Claude Code CLI (e.g. Google sign-in to your Claude plan), with no key. Start it on this computer with <code>npm run bridge</code> in the app folder, or install it as a background service with <code>scripts/install-bridge.sh</code>. It isn't reachable from your phone.</p>
+      <p class="muted small"><b>Claude Code</b> uses the login you already have in the Claude Code CLI (e.g. Google sign-in to your Claude plan), with no key. Install it on this computer with <code>scripts/install-bridge.sh</code> in the app folder, then open the app from <a href="http://127.0.0.1:8787/">127.0.0.1:8787</a> (the desktop launcher is switched there for you). Browsers block the public website from reaching it, and it isn't reachable from your phone.</p>
       <p class="muted small"><b>API key</b> works anywhere.
         ${claude.apiKey ? `Key saved: <code>${esc(claude.apiKey.slice(0, 10))}…${esc(claude.apiKey.slice(-4))}</code>` : "No key saved yet."}</p>
       <label>API key <input type="password" data-claude="apiKey" autocomplete="off" placeholder="${claude.apiKey ? "Replace key…" : "sk-ant-…"}"></label>

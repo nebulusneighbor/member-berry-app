@@ -7,10 +7,16 @@
 // streams the reply back to the browser, and resumes the same Claude Code
 // session for follow-ups.
 //
+// It also serves the app itself at http://127.0.0.1:8787/ (passed through from
+// the live GitHub Pages site, so it stays current; falls back to the local dist/
+// build when offline). Point the desktop launcher there: the page and the bridge
+// then share an origin, which sidesteps browsers' blocks on public websites
+// calling localhost.
+//
 // Safety:
 //  - listens on 127.0.0.1 only;
-//  - answers only browser origins on the allowlist (the Member Berry site and
-//    localhost dev servers), so other websites can't use your Claude login;
+//  - /chat answers only browser origins on the allowlist (the Member Berry site,
+//    this bridge, localhost dev servers), so other websites can't use your login;
 //  - Claude runs with every tool disabled and no MCP servers: it can only talk.
 //
 // Run:  node scripts/claude-bridge.mjs     (or: npm run bridge)
@@ -20,9 +26,10 @@
 import { spawn, execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { extname, join, normalize } from "node:path";
 
 const PORT = Number(process.env.MB_BRIDGE_PORT ?? 8787);
 const CLAUDE = process.env.CLAUDE_BIN || "claude";
@@ -34,6 +41,38 @@ const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 // `cd ~/.local/share/member-berry/bridge && claude --resume`.
 const CWD = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "member-berry", "bridge");
 mkdirSync(CWD, { recursive: true });
+
+const SITE = (process.env.MB_BRIDGE_SITE ?? "https://nebulusneighbor.github.io/member-berry-app").replace(/\/$/, "");
+const DIST = join(new URL("..", import.meta.url).pathname, "dist");
+const TYPES = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json",
+  ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+};
+
+/** Serve the app: live site first (always current), local build as the fallback. */
+async function serveApp(path, res) {
+  const rel = path === "/" ? "/index.html" : path;
+  try {
+    const r = await fetch(SITE + rel, { signal: AbortSignal.timeout(8000), cache: "no-store" });
+    if (r.ok || r.status === 404) {
+      const type = r.headers.get("content-type") ?? TYPES[extname(rel)] ?? "application/octet-stream";
+      res.writeHead(r.status, { "Content-Type": type, "Cache-Control": "no-cache" });
+      res.end(Buffer.from(await r.arrayBuffer()));
+      return;
+    }
+  } catch {
+    /* offline: fall through to the local build */
+  }
+  const file = normalize(join(DIST, rel));
+  if (!file.startsWith(DIST)) return void res.writeHead(403).end();
+  try {
+    const body = await readFile(file);
+    res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", "Cache-Control": "no-cache" }).end(body);
+  } catch {
+    res.writeHead(404).end("not found");
+  }
+}
 
 const MAX_PROMPT = 120_000;
 const MAX_SYSTEM = 20_000;
@@ -173,17 +212,20 @@ async function chat(req, res) {
 }
 
 createServer(async (req, res) => {
-  const ok = cors(req, res);
-  if (!ok) {
-    res.writeHead(403).end("origin not allowed");
-    return;
-  }
-  if (req.method === "OPTIONS") return void res.writeHead(204).end();
   const path = new URL(req.url ?? "/", "http://x").pathname;
+  const hasOrigin = !!req.headers.origin;
+  // A browser always sends Origin on cross-origin requests and on POSTs; plain
+  // same-origin GETs (the app's own pages) may omit it.
+  if (hasOrigin && !cors(req, res)) return void res.writeHead(403).end("origin not allowed");
+  if (req.method === "OPTIONS") return void res.writeHead(hasOrigin ? 204 : 403).end();
   if (req.method === "GET" && path === "/health") {
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true, bridge: 1, claude: version }));
     return;
   }
-  if (req.method === "POST" && path === "/chat") return chat(req, res);
-  res.writeHead(404).end();
-}).listen(PORT, "127.0.0.1", () => console.log(`Member Berry Claude bridge on http://127.0.0.1:${PORT} (sessions in ${CWD})`));
+  if (path === "/chat") {
+    if (req.method !== "POST" || !hasOrigin) return void res.writeHead(403).end("origin required");
+    return chat(req, res);
+  }
+  if (req.method === "GET") return serveApp(path, res);
+  res.writeHead(405).end();
+}).listen(PORT, "127.0.0.1", () => console.log(`Member Berry at http://127.0.0.1:${PORT}/ with Claude Code chat (sessions in ${CWD})`));
