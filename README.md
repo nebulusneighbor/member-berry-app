@@ -85,6 +85,19 @@ Two ways to connect (Settings → Claude):
   `api.anthropic.com`. If a safety classifier declines, the API's server-side
   fallback retries the request on another model.
 
+**Study alongside a terminal Claude Code session (MCP).** With the bridge running and
+the app open at `http://127.0.0.1:8787/`, the app publishes what's on screen, and an MCP
+server lets any `claude` session see it and reply into the app:
+
+```sh
+claude mcp add --scope user member-berry -- node "$PWD/scripts/member-berry-mcp.mjs"
+```
+
+Tools: `get_current_screen` (the card, your typed answer, and the answer and lesson
+only after you reveal it), `get_study_progress` (goals, pace, weak spots),
+`find_concept` (lessons and lecture links), and `send_to_app` (a note that pops up on
+your screen). Ask "what am I stuck on?" in the terminal while you study.
+
 "Auto" uses the bridge when it's running and the key otherwise. Choose the model
 (Opus 5.5 by default) and thinking effort in Settings.
 

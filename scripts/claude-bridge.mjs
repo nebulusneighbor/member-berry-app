@@ -74,6 +74,46 @@ async function serveApp(path, res) {
   }
 }
 
+// ---------- live link for the Claude Code MCP server (scripts/member-berry-mcp.mjs) ----------
+// The app publishes what's on screen; an open `claude` session reads it through
+// MCP tools and can send notes back, which the app picks up by polling /inbox.
+// These routes need the X-Member-Berry header: browsers can't send a custom
+// header cross-origin without a CORS preflight, which other sites fail.
+let screen = null; // latest state published by the app
+const inbox = []; // { id, t, text } notes from Claude Code to the app
+let nextNote = 1;
+const MAX_STATE = 400_000;
+
+async function live(req, res, path) {
+  if (req.headers["x-member-berry"] !== "1") return void res.writeHead(403).end("missing X-Member-Berry header");
+  const json = (code, obj) => res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(obj));
+  if (path === "/state" && req.method === "POST") {
+    try {
+      screen = { ...(await readJson(req, MAX_STATE)), receivedAt: Date.now() };
+      return json(200, { ok: true });
+    } catch (e) {
+      return json(400, { error: String(e.message) });
+    }
+  }
+  if (path === "/state" && req.method === "GET") return json(200, screen ?? { none: true });
+  if (path === "/inbox" && req.method === "POST") {
+    try {
+      const { text } = await readJson(req, 50_000);
+      if (typeof text !== "string" || !text.trim()) return json(400, { error: "text required" });
+      inbox.push({ id: nextNote++, t: Date.now(), text: text.slice(0, 20_000) });
+      while (inbox.length > 50) inbox.shift();
+      return json(200, { ok: true, delivered: !!screen && Date.now() - screen.receivedAt < 120_000 });
+    } catch (e) {
+      return json(400, { error: String(e.message) });
+    }
+  }
+  if (path === "/inbox" && req.method === "GET") {
+    const after = Number(new URL(req.url ?? "/", "http://x").searchParams.get("after") ?? 0);
+    return json(200, { notes: inbox.filter((n) => n.id > after) });
+  }
+  res.writeHead(405).end();
+}
+
 const MAX_PROMPT = 120_000;
 const MAX_SYSTEM = 20_000;
 const MAX_RUNNING = 2;
@@ -93,7 +133,7 @@ function cors(req, res) {
   res.setHeader("Access-Control-Allow-Origin", origin);
   res.setHeader("Vary", "Origin");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Member-Berry");
   // Chrome's private/local network access preflight for public sites calling localhost.
   if (req.headers["access-control-request-private-network"]) res.setHeader("Access-Control-Allow-Private-Network", "true");
   return true;
@@ -226,6 +266,7 @@ createServer(async (req, res) => {
     if (req.method !== "POST" || !hasOrigin) return void res.writeHead(403).end("origin required");
     return chat(req, res);
   }
+  if (path === "/state" || path === "/inbox") return live(req, res, path);
   if (req.method === "GET") return serveApp(path, res);
   res.writeHead(405).end();
 }).listen(PORT, "127.0.0.1", () => console.log(`Member Berry at http://127.0.0.1:${PORT}/ with Claude Code chat (sessions in ${CWD})`));

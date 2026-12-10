@@ -273,3 +273,9 @@ details.add-link summary { cursor: pointer; color: var(--accent); font-size: 0.9
 .tutor-input { display: flex; gap: 8px; padding: 8px 14px 12px; }
 .tutor-input textarea { flex: 1; font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px; resize: none; }
 .tutor-setup p { margin: 0 0 10px; }
+
+/* Notes sent from a Claude Code session in the terminal (MCP send_to_app) */
+#cli-notes { position: fixed; z-index: 45; right: 12px; bottom: 84px; width: min(380px, calc(100vw - 24px)); display: grid; gap: 8px; }
+.cli-note { background: var(--surface); border: 1px solid var(--accent); border-radius: 14px; padding: 8px 12px 10px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3); max-height: 40vh; overflow-y: auto; }
+.cli-note-head { display: flex; align-items: center; justify-content: space-between; color: var(--accent); font-size: 0.8rem; font-weight: 600; }
+.cli-note .md > :last-child { margin-bottom: 0; }

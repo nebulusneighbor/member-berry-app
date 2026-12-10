@@ -76,6 +76,7 @@ async function boot() {
     document.addEventListener("keydown", onKey);
     render();
     registerServiceWorker();
+    startLiveLink();
   } catch (err) {
     app().innerHTML = `<div class="card error"><h2>Couldn't start</h2><p>${esc(String(err))}</p></div>`;
   }
@@ -144,6 +145,7 @@ function render() {
   app().innerHTML = `<main>${body}</main>${nav}`;
   window.scrollTo(0, 0);
   mount3d();
+  schedulePublish();
   const status = document.getElementById("bridge-status");
   if (status)
     void tutor.checkBridge(true).then((up) => {
@@ -710,6 +712,126 @@ function viewGoals(preselectDeck?: string): string {
     </div>
     ${g.setAt !== null ? `<button class="ghost wide" data-action="coach">💬 Talk through my goals with Claude</button>` : ""}
     ${history ? `<h2 class="section">Past check-ins</h2><div class="card"><ul class="checkins">${history}</ul></div>` : ""}`;
+}
+
+// ---------- live link to a Claude Code session (via the bridge + MCP server) ----------
+
+/** True when the app is served by the local bridge, which relays to `claude` in a terminal. */
+const viaBridge = () => location.origin === tutor.BRIDGE_URL;
+let publishTimer = 0;
+let lastNote = -1;
+
+function schedulePublish() {
+  if (!viaBridge()) return;
+  clearTimeout(publishTimer);
+  publishTimer = window.setTimeout(publishScreen, 500);
+}
+
+function screenText(): string {
+  const r = route();
+  const lines: string[] = [];
+  const s = ctx.session;
+  if (r.name === "session" && s && !s.done && s.current) {
+    const step = s.current;
+    const c = s.concept(step);
+    const deck = ctx.index.decks.find((d) => d.id === c.deckId)!;
+    const p = s.prompt(step);
+    lines.push(`Screen: study session, card ${s.queue.length - s.remaining + 1} of ${s.queue.length}.`);
+    lines.push(`Topic: ${deck.title}. Concept: ${c.title}.`);
+    if (step.type === "study") {
+      lines.push("Card type: lesson (they are reading it now).", `Lesson:\n${c.explanation}`);
+    } else if (p) {
+      const kind = step.type === "pretest" ? "pretest guess (they haven't learned this yet)" : `${p.kind} question`;
+      lines.push(`Card type: ${kind}.`, `Question:\n${p.question}`);
+      lines.push(`Their typed answer so far: ${ctx.scratch.trim() || "(nothing typed)"}`);
+      if (ctx.revealed) {
+        lines.push(`Answer (revealed):\n${p.answer}`, `Lesson:\n${c.explanation}`);
+      } else lines.push("The answer is NOT revealed yet: don't give it away; offer hints or questions.");
+    }
+    if (step.type === "study" || ctx.revealed) {
+      const links = lectureLinks(c);
+      if (links.length) lines.push(`Lecture material:\n${links.map((l) => `- ${l.title} (${l.origin}): ${l.url}`).join("\n")}`);
+    }
+  } else if (r.name === "concept" && r.arg && ctx.index.concepts.has(r.arg)) {
+    const c = ctx.index.concepts.get(r.arg)!;
+    lines.push(`Screen: concept page for "${c.title}" (${deckTitle(c.deckId)}).`, `Lesson:\n${c.explanation}`);
+    const links = lectureLinks(c);
+    if (links.length) lines.push(`Lecture material:\n${links.map((l) => `- ${l.title} (${l.origin}): ${l.url}`).join("\n")}`);
+  } else if (r.name === "deck" && r.arg) {
+    const d = ctx.index.decks.find((x) => x.id === r.arg);
+    if (d) {
+      const now = Date.now();
+      lines.push(`Screen: topic page "${d.title}". Concepts and status:`);
+      for (const c of d.concepts) {
+        const it = ctx.state.items[c.id];
+        lines.push(
+          `- ${c.title}: ${!it || it.phase === "new" ? "not learned yet" : `${it.phase}, recall ~${Math.round(ctx.scheduler.retrievability(it, now) * 100)}%`}`,
+        );
+      }
+    }
+  } else {
+    const names: Record<string, string> = { home: "Today page", goals: "Goals page", stats: "Progress page", settings: "Settings", atlas: "3D brain atlas" };
+    lines.push(`Screen: ${names[r.name] ?? r.name}.${s?.done ? " They just finished a study session." : ""}`);
+  }
+  return lines.join("\n\n");
+}
+
+function publishScreen() {
+  const now = Date.now();
+  const plan = planSession(ctx.state, ctx.index, ctx.scheduler, now);
+  void fetch("/state", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Member-Berry": "1" },
+    body: JSON.stringify({
+      route: location.hash,
+      screenText: screenText(),
+      progress: coachingSnapshot(ctx.state, ctx.index, ctx.scheduler, now, plan.dueTotal),
+    }),
+  }).catch(() => {});
+}
+
+async function pollInbox() {
+  if (document.visibilityState !== "visible") return;
+  try {
+    const r = await fetch(`/inbox?after=${Math.max(0, lastNote)}`, { headers: { "X-Member-Berry": "1" }, cache: "no-store" });
+    const { notes } = (await r.json()) as { notes: { id: number; t: number; text: string }[] };
+    for (const n of notes) {
+      // On first contact, skip stale notes from before this page load.
+      if (lastNote >= 0 || Date.now() - n.t < 60_000) showNote(n.text);
+      lastNote = Math.max(lastNote, n.id);
+    }
+    if (lastNote < 0) lastNote = 0;
+  } catch {
+    /* bridge restarting; try again next tick */
+  }
+}
+
+function showNote(text: string) {
+  let box = document.getElementById("cli-notes");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "cli-notes";
+    document.body.appendChild(box);
+    box.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest(".cli-note-close");
+      if (b) b.closest(".cli-note")?.remove();
+    });
+  }
+  const el = document.createElement("div");
+  el.className = "cli-note";
+  el.innerHTML = `<div class="cli-note-head"><span>🖥 Claude Code</span><button class="ghost small cli-note-close" aria-label="Dismiss">✕</button></div><div class="md">${md(text)}</div>`;
+  box.appendChild(el);
+  while (box.children.length > 3) box.firstElementChild!.remove();
+}
+
+function startLiveLink() {
+  if (!viaBridge()) return;
+  document.addEventListener("input", (e) => {
+    if ((e.target as HTMLElement).matches("textarea.scratch")) schedulePublish();
+  });
+  document.addEventListener("visibilitychange", schedulePublish);
+  setInterval(() => void pollInbox(), 3000);
+  void pollInbox();
 }
 
 function viewAtlas(): string {
