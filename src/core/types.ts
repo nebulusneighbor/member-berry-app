@@ -43,6 +43,14 @@ export interface Deck {
   description: string;
   /** Optional explorer linked from the deck page, e.g. "brain" (3D atlas). */
   explore?: string;
+  /** Library grouping, e.g. "Biology"; decks of one subject are listed together. */
+  subject?: string;
+  /** Gradation within a subject: 1 = foundations, higher = more advanced. */
+  level?: number;
+  /** Ship paused: the deck appears in the library but adds nothing until turned on. */
+  startPaused?: boolean;
+  /** BCP-47 language for speech (language decks), e.g. "es-ES". */
+  lang?: string;
   resources: Resource[];
   concepts: Concept[];
 }

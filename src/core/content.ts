@@ -153,6 +153,10 @@ export function parseDeck(markdown: string, fileLabel = "deck"): Deck {
     track: front.track,
     description: front.description ?? "",
     ...(front.explore ? { explore: front.explore } : {}),
+    ...(front.subject ? { subject: front.subject } : {}),
+    ...(front.level ? { level: Number(front.level) } : {}),
+    ...(front.start === "paused" ? { startPaused: true } : {}),
+    ...(front.lang ? { lang: front.lang } : {}),
     resources,
     concepts,
   };
@@ -212,6 +216,7 @@ export function validate(decks: Deck[]): string[] {
       for (const b of media.bad) problems.push(`${c.id}: ${b}`);
       for (const m of media.models) for (const p of checkModel(m)) problems.push(`${c.id}: ${p}`);
     }
+    if (d.level !== undefined && !(Number.isInteger(d.level) && d.level >= 1)) problems.push(`${d.id}: level must be a positive integer`);
     if (d.explore && d.explore !== "brain") problems.push(`${d.id}: unknown explore "${d.explore}"`);
   }
   return problems;

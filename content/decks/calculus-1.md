@@ -1,6 +1,8 @@
 ---
 id: calculus-1
 title: Calculus 1
+subject: Mathematics
+level: 2
 track: Mathematics · Single-variable calculus
 description: Limits, derivatives and their applications, through the definite integral and the Fundamental Theorem — following OpenStax Calculus Vol. 1 and MIT 18.01.
 ---

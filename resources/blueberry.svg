@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="berry" cx="0.36" cy="0.32" r="0.78">
+      <stop offset="0" stop-color="#9fb0f2"/>
+      <stop offset="0.18" stop-color="#5f74d0"/>
+      <stop offset="0.55" stop-color="#3341a3"/>
+      <stop offset="0.85" stop-color="#1f2670"/>
+      <stop offset="1" stop-color="#151a52"/>
+    </radialGradient>
+    <radialGradient id="bloom" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.7" stop-color="#c9d3ff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#c9d3ff" stop-opacity="0.22"/>
+    </radialGradient>
+    <radialGradient id="crown" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#0c0f33"/>
+      <stop offset="1" stop-color="#262d78"/>
+    </radialGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6fe0a6"/>
+      <stop offset="1" stop-color="#239a64"/>
+    </linearGradient>
+  </defs>
+  <g id="fruit">
+    <!-- leaf -->
+    <path d="M292 132 C 330 70, 400 58, 446 76 C 424 128, 364 164, 296 150 Z" fill="url(#leaf)"/>
+    <path d="M298 146 C 340 120, 380 100, 430 84" stroke="#1d7a4f" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <!-- berry -->
+    <circle cx="250" cy="290" r="180" fill="url(#berry)"/>
+    <circle cx="250" cy="290" r="180" fill="url(#bloom)"/>
+    <!-- calyx crown -->
+    <g transform="translate(262 168)">
+      <ellipse rx="44" ry="20" fill="#11154a"/>
+      <path d="M0 -6 L 12 -30 L 18 -4 L 44 -12 L 26 8 L 40 26 L 12 18 L 0 34 L -12 18 L -40 26 L -26 8 L -44 -12 L -18 -4 L -12 -30 Z" fill="url(#crown)" stroke="#3a43a0" stroke-width="3" stroke-linejoin="round"/>
+      <ellipse rx="10" ry="6" fill="#080a26"/>
+    </g>
+    <!-- highlight -->
+    <ellipse cx="168" cy="236" rx="40" ry="26" transform="rotate(-35 168 236)" fill="#ffffff" opacity="0.35"/>
+    <ellipse cx="146" cy="276" rx="9" ry="7" fill="#ffffff" opacity="0.4"/>
+  </g>
+</svg>

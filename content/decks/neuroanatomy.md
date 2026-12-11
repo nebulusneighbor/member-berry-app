@@ -1,6 +1,8 @@
 ---
 id: neuroanatomy
 title: Neuroanatomy
+subject: Neuroscience
+level: 2
 track: Neuroscience · Structure of the nervous system
 description: The human brain and spinal cord, from lobes and deep nuclei to pathways and blood supply — with Gray's Anatomy plates and an interactive 3D brain.
 explore: brain

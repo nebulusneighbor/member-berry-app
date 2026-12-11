@@ -58,3 +58,11 @@ test("brain atlas ids are unique kebab-case", () => {
   assert.equal(new Set(ids).size, ids.length);
   for (const id of ids) assert.match(id, /^[a-z-]+$/);
 });
+
+test("markdown pipe tables render escaped, with inline formatting", () => {
+  const html = renderMarkdown("Before\n\n| A | B |\n|---|---|\n| **x** | <y> |\n| 1 | 2 |\n\nAfter");
+  assert.match(html, /<table><thead><tr><th>A<\/th><th>B<\/th><\/tr><\/thead>/);
+  assert.match(html, /<td><strong>x<\/strong><\/td><td>&lt;y&gt;<\/td>/);
+  assert.match(html, /<td>1<\/td><td>2<\/td>/);
+  assert.match(html, /<p>After<\/p>/);
+});

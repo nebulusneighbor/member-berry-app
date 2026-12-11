@@ -1,5 +1,5 @@
 // Tiny, safe markdown subset for card text: paragraphs, fenced code, inline
-// code, **bold**, *italic*, [links](https://…), and - / 1. lists, plus block
+// code, **bold**, *italic*, [links](https://…), - / 1. lists, | pipe | tables |, plus block
 // images (`![caption](media/…)`) and 3D viewers (`::3d model key=value`).
 // Everything is HTML-escaped first; no raw HTML passes through.
 
@@ -72,6 +72,23 @@ export function renderMarkdown(src: string): string {
       html.push(
         `<div class="viewer3d" data-model="${escapeHtml(model.model)}" data-params="${escapeHtml(JSON.stringify(model.params))}">` +
           `<div class="viewer3d-placeholder">Loading 3D view…</div></div>`,
+      );
+      continue;
+    }
+    // Pipe table: a | row | followed by a |---|---| separator line.
+    if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] ?? "")) {
+      flushPara();
+      flushList();
+      const cells = (l: string) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => inline(c.trim()));
+      const head = cells(line);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(cells(lines[i++]));
+      i--;
+      html.push(
+        `<div class="table-wrap"><table><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>` +
+          rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("") +
+          `</tbody></table></div>`,
       );
       continue;
     }

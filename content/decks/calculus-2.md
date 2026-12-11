@@ -1,6 +1,8 @@
 ---
 id: calculus-2
 title: Calculus 2
+subject: Mathematics
+level: 3
 track: Mathematics · Single-variable calculus
 description: Applications of integration (with 3D solids of revolution), integration techniques, improper integrals, differential equations, sequences and series, Taylor series, parametric and polar curves — following OpenStax Calculus Vol. 2.
 ---

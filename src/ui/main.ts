@@ -22,7 +22,7 @@ import {
 } from "../core/goals.js";
 import { calibration, deckProgress, forecast, streak } from "../core/stats.js";
 import { deserialize, LocalStorageAdapter, serialize, type StorageAdapter } from "../core/store.js";
-import { GRADE_LABELS, type AppState, type Concept, type ContentBundle, type Grade, type UserLink } from "../core/types.js";
+import { GRADE_LABELS, type AppState, type Concept, type ContentBundle, type Deck, type Grade, type UserLink } from "../core/types.js";
 import { escapeHtml as esc, renderMarkdown as md } from "./markdown.js";
 import * as tutor from "./tutor.js";
 
@@ -52,6 +52,7 @@ async function boot() {
     const bundle = (await res.json()) as ContentBundle;
     const storage = new LocalStorageAdapter();
     const state = deserialize(await storage.load());
+    applyPausedDefaults(state, bundle.decks);
     ctx = {
       index: buildIndex(bundle),
       state,
@@ -143,6 +144,7 @@ function render() {
       : `<nav class="tabs">${tab("home", "Today")}${tab("goals", "Goals")}${tab("stats", "Progress")}${tab("settings", "Settings")}</nav>`;
   viewers?.disposeViewers();
   app().innerHTML = `<main>${body}</main>${nav}`;
+  markSpeakable(app());
   window.scrollTo(0, 0);
   mount3d();
   schedulePublish();
@@ -182,8 +184,7 @@ function viewHome(): string {
   const gs = goalStreak(state, now);
   const s = streak(state, now);
 
-  const decks = progress
-    .map((p) => {
+  const deckCard = (p: (typeof progress)[number]) => {
       const ds = deckSettingsFor(state.settings, p.deckId);
       const deck = index.decks.find((d) => d.id === p.deckId)!;
       const pct = (n: number) => (100 * n) / Math.max(1, p.total);
@@ -200,6 +201,27 @@ function viewHome(): string {
           p.meanRecall !== null ? ` · ~${Math.round(p.meanRecall * 100)}% recall now` : ""
         }</div>
       </a>`;
+  };
+  // Group by subject (decks without one keep their own title as the subject).
+  const groups = new Map<string, typeof progress>();
+  for (const p of progress) {
+    const deck = index.decks.find((d) => d.id === p.deckId)!;
+    const subj = deck.subject ?? deck.title;
+    groups.set(subj, [...(groups.get(subj) ?? []), p]);
+  }
+  const decks = [...groups]
+    .map(([subj, ps]) => {
+      if (ps.length === 1 && !index.decks.find((d) => d.id === ps[0].deckId)!.subject) return deckCard(ps[0]);
+      const on = ps.filter((p) => deckSettingsFor(state.settings, p.deckId).enabled).length;
+      const due = ps.reduce((n, p) => n + p.due, 0);
+      const total = ps.reduce((n, p) => n + p.total, 0);
+      const seen = ps.reduce((n, p) => n + p.maintenance + p.learning, 0);
+      return `<details class="subject" ${on ? "open" : ""}>
+        <summary><span class="deck-title">${esc(subj)}</span>
+          <span class="muted small">${ps.length} level${ps.length === 1 ? "" : "s"} · ${seen}/${total} seen${on ? "" : " · paused"}</span>
+          ${due ? `<span class="pill due">${due} due</span>` : ""}</summary>
+        <div class="decks">${ps.map(deckCard).join("")}</div>
+      </details>`;
     })
     .join("");
 
@@ -364,7 +386,7 @@ function viewSession(): string {
       <span class="count">${s.remaining}</span>
     </header>
     <div class="chips"><span class="chip step-${step.type}">${label}</span><span class="chip">${esc(deck.title)}</span></div>
-    <article class="card study-card">${renderStep(step)}</article>`;
+    <article class="card study-card"${speakLang(deck)}>${renderStep(step)}</article>`;
 }
 
 function renderStep(step: Step): string {
@@ -497,13 +519,13 @@ function viewConcept(id: string): string {
   const prompts = seen
     ? c.prompts
         .filter((p) => p.kind !== "pretest")
-        .map((p) => `<details class="qa"><summary class="md">${md(p.question)}</summary><div class="md">${md(p.answer)}</div></details>`)
+        .map((p) => `<details class="qa"${speakLang(deck)}><summary class="md">${md(p.question)}</summary><div class="md">${md(p.answer)}</div></details>`)
         .join("")
     : `<p class="muted small">Questions unlock after you meet this concept in a session (seeing answers first would spoil the retrieval practice).</p>`;
   return `
     <header class="top"><a href="#/deck/${encodeURIComponent(deck.id)}" class="back">‹</a><h1>${esc(c.title)}</h1></header>
     <p class="muted small">${esc(deck.title)}${c.tags.length ? " · " + c.tags.map(esc).join(", ") : ""}</p>
-    <article class="card study-card"><div class="md">${md(c.explanation)}</div>
+    <article class="card study-card"${speakLang(deck)}><div class="md">${md(c.explanation)}</div>
       <div class="actions"><button data-action="ask" data-concept="${esc(c.id)}">💬 Ask Claude about this</button></div></article>
     <h2 class="section">Lecture material</h2>
     <ul class="resources">${
@@ -988,7 +1010,32 @@ function advanceRender() {
   render();
 }
 
+const speakLang = (deck: Deck) => (deck.lang ? ` data-speak-lang="${esc(deck.lang)}"` : "");
+
+/** In language decks, bold text is target-language: mark it so a tap reads it aloud. */
+function markSpeakable(root: HTMLElement) {
+  if (!("speechSynthesis" in window)) return;
+  for (const el of root.querySelectorAll<HTMLElement>("[data-speak-lang] .md strong")) el.classList.add("speak");
+}
+
+function speak(text: string, lang: string) {
+  const synth = window.speechSynthesis;
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/\(.*?\)/g, "").trim());
+  u.lang = lang;
+  const voice = synth.getVoices().find((v) => v.lang.replace("_", "-").toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));
+  if (voice) u.voice = voice;
+  u.rate = 0.9;
+  synth.speak(u);
+}
+
 function onClick(e: Event) {
+  const say = (e.target as HTMLElement).closest<HTMLElement>("strong.speak");
+  if (say) {
+    const lang = say.closest<HTMLElement>("[data-speak-lang]")?.dataset.speakLang;
+    if (lang) speak(say.textContent ?? "", lang);
+    return;
+  }
   const img = (e.target as HTMLElement).closest<HTMLImageElement>("img[data-zoom]");
   if (img) {
     img.closest("figure")?.classList.toggle("zoomed");
@@ -1196,11 +1243,18 @@ function exportBackup() {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+/** Decks marked `start: paused` begin paused unless the user has already set them. */
+function applyPausedDefaults(state: AppState, decks: Deck[]) {
+  for (const d of decks)
+    if (d.startPaused && !state.settings.decks[d.id]) state.settings.decks[d.id] = { ...defaultDeckSettings(), enabled: false };
+}
+
 async function importBackup(input: HTMLInputElement) {
   const file = input.files?.[0];
   if (!file) return;
   try {
     const next = deserialize(await file.text());
+    applyPausedDefaults(next, ctx.index.decks);
     if (!confirm(`Replace current progress with this backup (${Object.keys(next.items).length} items)?`)) return;
     ctx.state = next;
     await save();
