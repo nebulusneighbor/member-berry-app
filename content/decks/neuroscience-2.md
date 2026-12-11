@@ -9,6 +9,9 @@ description: How the brain senses and acts — sensory transduction and coding, 
 ---
 
 ## Resources
+- squire-b | [Squire et al., Fundamental Neuroscience 4e, chs. 22–33 (sensory and motor systems)](https://www.sciencedirect.com/book/9780123858702/fundamental-neuroscience) | Elsevier · in your library | book
+- kandel-b | [Kandel et al., Principles of Neural Science 5e, parts V–VI (perception, movement)](https://neurology.mhmedical.com/book.aspx?bookID=1049) | McGraw-Hill · in your library | book
+- bear-b | [Bear, Connors & Paradiso, Neuroscience: Exploring the Brain, chs. 8–14](https://search.worldcat.org/search?q=Bear+Connors+Paradiso+Neuroscience+Exploring+the+Brain) | Wolters Kluwer · in your library | book
 - purves2 | [Purves et al., Neuroscience (NCBI Bookshelf, 2nd ed.)](https://www.ncbi.nlm.nih.gov/books/NBK10799/) | Sinauer / NCBI | book
 - neuroonline2 | [Neuroscience Online (UTHealth open textbook)](https://nba.uth.tmc.edu/neuroscience/) | McGovern Medical School | book
 - mit904 | [MIT 9.04 Sensory Systems](https://ocw.mit.edu/courses/9-04-sensory-systems-fall-2013/) | MIT OpenCourseWare | course

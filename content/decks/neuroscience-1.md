@@ -9,6 +9,9 @@ description: How neurons work — cell types and glia, passive membrane properti
 ---
 
 ## Resources
+- squire-a | [Squire et al., Fundamental Neuroscience 4e, chs. 1–5, 10–11, 18–19 (cells, signalling, synapses, plasticity)](https://www.sciencedirect.com/book/9780123858702/fundamental-neuroscience) | Elsevier · in your library | book
+- kandel-a | [Kandel et al., Principles of Neural Science 5e, parts I–III](https://neurology.mhmedical.com/book.aspx?bookID=1049) | McGraw-Hill · in your library | book
+- bear-a | [Bear, Connors & Paradiso, Neuroscience: Exploring the Brain, chs. 2–6](https://search.worldcat.org/search?q=Bear+Connors+Paradiso+Neuroscience+Exploring+the+Brain) | Wolters Kluwer · in your library | book
 - purves | [Purves et al., Neuroscience (NCBI Bookshelf, 2nd ed.)](https://www.ncbi.nlm.nih.gov/books/NBK10799/) | Sinauer / NCBI | book
 - mit901 | [MIT 9.01 Introduction to Neuroscience](https://ocw.mit.edu/courses/9-01-introduction-to-neuroscience-fall-2007/) | MIT OpenCourseWare | course
 - neuroonline | [Neuroscience Online (UTHealth open textbook)](https://nba.uth.tmc.edu/neuroscience/) | McGovern Medical School | book

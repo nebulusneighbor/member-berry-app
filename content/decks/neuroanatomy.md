@@ -9,6 +9,9 @@ explore: brain
 ---
 
 ## Resources
+- snell | [Snell, Clinical Neuroanatomy](https://search.worldcat.org/search?q=Snell+Clinical+Neuroanatomy) | Wolters Kluwer · in your library | book
+- squire-n | [Squire et al., Fundamental Neuroscience 4e, ch. 3 (organization of the nervous system)](https://www.sciencedirect.com/book/9780123858702/fundamental-neuroscience) | Elsevier · in your library | book
+- bear-n | [Bear, Connors & Paradiso, Neuroscience: Exploring the Brain, ch. 7 and appendix (illustrated guide to human neuroanatomy)](https://search.worldcat.org/search?q=Bear+Connors+Paradiso+Neuroscience+Exploring+the+Brain) | Wolters Kluwer · in your library | book
 - openstax-ap | [OpenStax Anatomy & Physiology 2e (ch. 13–14: the nervous system)](https://openstax.org/details/books/anatomy-and-physiology-2e) | Open textbook | book
 - nba | [Neuroscience Online (UTHealth McGovern Medical School)](https://nba.uth.tmc.edu/neuroscience/) | Open textbook | book
 - gray | [Gray's Anatomy (1918) plates on Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Gray%27s_Anatomy_plates) | Public-domain atlas | atlas

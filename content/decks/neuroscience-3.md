@@ -9,6 +9,9 @@ description: The brain basis of higher function and its disorders — methods (E
 ---
 
 ## Resources
+- squire-c | [Squire et al., Fundamental Neuroscience 4e, chs. 41, 46–51 (reward, memory, language, consciousness)](https://www.sciencedirect.com/book/9780123858702/fundamental-neuroscience) | Elsevier · in your library | book
+- kandel-c | [Kandel et al., Principles of Neural Science 5e, parts VIII–IX (cognition, disorders)](https://neurology.mhmedical.com/book.aspx?bookID=1049) | McGraw-Hill · in your library | book
+- bear-c | [Bear, Connors & Paradiso, Neuroscience: Exploring the Brain, chs. 18–25](https://search.worldcat.org/search?q=Bear+Connors+Paradiso+Neuroscience+Exploring+the+Brain) | Wolters Kluwer · in your library | book
 - purves3 | [Purves et al., Neuroscience (NCBI Bookshelf, 2nd ed.)](https://www.ncbi.nlm.nih.gov/books/NBK10799/) | Sinauer / NCBI | book
 - mit9012 | [MIT 9.13 The Human Brain (Nancy Kanwisher)](https://ocw.mit.edu/courses/9-13-the-human-brain-spring-2019/) | MIT OpenCourseWare | course
 - statpearls4 | [StatPearls (NCBI Bookshelf)](https://www.ncbi.nlm.nih.gov/books/NBK430685/) | NCBI | notes
@@ -139,8 +142,13 @@ Decision-making circuits: **orbitofrontal and ventromedial PFC** represent subje
 
 Behavioural economics: humans **discount** future rewards hyperbolically, show **loss aversion** and framing effects (prospect theory). **Iowa Gambling Task**: vmPFC patients fail to learn to avoid risky decks.
 
+**Abstract rewards: music.** Zatorre's group showed that the same circuit handles a reward with no survival value. Peak pleasure ("chills") releases **dopamine in the nucleus accumbens**, and anticipation releases it in the **caudate** (Salimpoor et al. 2011, PET + fMRI). How much a listener will **pay for a new song** is predicted by nucleus accumbens activity and its coupling with **auditory cortex** (Salimpoor et al. 2013). Raising or blocking dopamine pharmacologically increases or decreases musical pleasure (Ferreri et al. 2019). See *Music Neuroscience* for the full story.
+
 ?explain What is a reward prediction error and why is it useful for learning?
 = The difference between received and expected reward; updating predictions in proportion to it (as in temporal-difference learning) drives behaviour toward better outcomes.
+
+?recall What did Salimpoor, Zatorre and colleagues (2011) find when people listened to music that gave them chills?
+= Dopamine release in the striatum: in the caudate while anticipating the peak and in the nucleus accumbens during the peak pleasure — music engages the same reward system as food or drugs.
 
 ?compare Habitual versus goal-directed behaviour?
 = Goal-directed actions depend on the current value of outcomes (sensitive to devaluation; prefrontal/dorsomedial striatum). Habits are triggered by cues regardless of current outcome value (dorsolateral striatum), typical after extensive training.

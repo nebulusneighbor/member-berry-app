@@ -4,7 +4,7 @@ A study app for **learning** new topics and then **keeping** them, built directl
 the learning-science evidence for spaced retrieval practice. It started with computer
 science from the [OSSU curriculum](https://github.com/ossu/computer-science) plus
 modern machine learning, and now covers the sciences, mathematics, statistics,
-premedical subjects, first aid, conversational Spanish and Hebrew, and advanced English,
+premedical subjects, first aid, AI and neural networks, music neuroscience and technology, conversational Spanish and Hebrew, and advanced English,
 each split into graded levels.
 
 It runs as an installable web app (PWA) and is packaged as an **Android APK** by CI.
@@ -21,9 +21,12 @@ renders the web and Android launcher icons).
 | Chemistry | 1 Atoms & bonds · 2 Equilibrium & energy · 3 Organic & biochemistry | 59 |
 | Physics | 1 Mechanics · 2 Waves, heat, E&M · 3 Modern physics | 53 |
 | Physiology | 1 Cells, nerves & muscle · 2 Heart, lungs & kidneys · 3 Digestion, hormones & integration | 47 |
-| Neuroscience | 1 Cellular & molecular · 2 Neuroanatomy (**3D brain atlas**) · 3 Sensory & motor · 4 Cognitive & clinical | 72 |
+| Neuroscience | 1 Cellular & molecular · 2 Neuroanatomy (**3D brain atlas**) · 3 Sensory & motor · 4 Cognitive & clinical · 5 Molecular signalling & development · 6 Regulation, cognition & lifespan · 7 Measuring the brain (EEG & fNIRS) | 118 |
 | Medicine | 1 Foundations · 2 Common diseases by system · 3 Acute care & specialties | 50 |
-| First Aid | 1 Assessment, CPR & choking · 2 Injuries & emergencies · 3 Environmental & wilderness | 37 |
+| First Aid | 1 Assessment, CPR & choking · 2 Injuries & emergencies · 3 Environmental & wilderness · 4 Infant & child | 55 |
+| AI & Neural Networks | 1 Foundations of intelligent systems · 2 Neural network fundamentals · 3 Deep networks for vision, sequences & language · 4 Transformers, generative models & modern AI | 54 |
+| Music Neuroscience & Psychology | 1 Perception & cognition · 2 Development, learning & performance · 3 The musical brain (perception to pleasure) | 41 |
+| Music Technology & AI | 1 Music information retrieval & audio processing (Müller) | 10 |
 | Spanish | A1 · A2 · B1 · B2 (tap bold Spanish to hear it) | 57 |
 | Hebrew | A1 · A2 · B1 · B2 (Hebrew script + transliteration, tap to hear) | 51 |
 | English Vocabulary | 1 Roots & academic words · 2 Precision & usage · 3 Sophisticated & literary | 36 |
