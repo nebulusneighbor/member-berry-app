@@ -1,6 +1,8 @@
 ---
 id: systems-os
 title: Computer Systems & Operating Systems
+subject: Computer Science
+level: 2
 track: OSSU · Core systems
 description: From NAND gates to processes, virtual memory, concurrency, file systems and networks — Nand2Tetris, OSTEP and Kurose & Ross.
 ---

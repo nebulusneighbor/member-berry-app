@@ -1,6 +1,8 @@
 ---
 id: intro-cs
 title: Intro CS & Programming
+subject: Computer Science
+level: 1
 track: OSSU · Intro CS + CS Tools
 description: Core ideas from MIT 6.100L (Python) and The Missing Semester — computation, data, abstraction, testing, and everyday tools.
 ---

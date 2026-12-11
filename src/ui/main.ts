@@ -17,10 +17,26 @@ import {
   nudges,
   recentlyLearned,
   weakSpots,
+  weekStart,
   weekStatus,
   type TopicGoalProgress,
 } from "../core/goals.js";
 import { calibration, deckProgress, forecast, streak } from "../core/stats.js";
+import {
+  ActiveClock,
+  addTime,
+  dailyTime,
+  fmtDuration,
+  GENERAL,
+  LEVEL_LABEL,
+  subjects,
+  timeBySubject,
+  timeSnapshot,
+  timeWindow,
+  understanding,
+  type DayTime,
+  type Understanding,
+} from "../core/time.js";
 import { deserialize, LocalStorageAdapter, serialize, type StorageAdapter } from "../core/store.js";
 import { GRADE_LABELS, type AppState, type Concept, type ContentBundle, type Deck, type Grade, type UserLink } from "../core/types.js";
 import { escapeHtml as esc, renderMarkdown as md } from "./markdown.js";
@@ -38,6 +54,62 @@ interface Ctx {
   sessionDecks: string[] | null;
   /** What the learner typed on the current card (kept after reveal, shared with Claude). */
   scratch: string;
+  /** Days shown in the study-time chart. */
+  timeRange: 7 | 30 | 90;
+}
+
+// ---------- study-time tracking ----------
+// Active time is credited to the deck on screen (the current card's deck in a
+// session, the deck or concept page) or to the general bucket elsewhere.
+
+const clock = new ActiveClock(Date.now());
+/** Deck the time since the last flush belongs to (null = not topic-specific). */
+let timeBucket: string | null = null;
+let unsavedMs = 0;
+let lastTimeSave = Date.now();
+
+function currentBucket(): string | null {
+  const r = route();
+  if (r.name === "session") {
+    const s = ctx.session;
+    return s && !s.done && s.current ? s.concept(s.current).deckId : null;
+  }
+  if (r.name === "deck") return r.arg ?? null;
+  if (r.name === "concept") return ctx.index.concepts.get(r.arg ?? "")?.deckId ?? null;
+  if (r.name === "atlas") return "neuroanatomy";
+  return null;
+}
+
+function flushTime(forceSave = false, visible = document.visibilityState === "visible") {
+  if (!ctx) return;
+  const now = Date.now();
+  const ms = clock.take(now, visible);
+  if (ms > 0) {
+    addTime(ctx.state, timeBucket, ms, now);
+    unsavedMs += ms;
+  }
+  if (unsavedMs > 0 && (forceSave || now - lastTimeSave > 30_000)) {
+    unsavedMs = 0;
+    lastTimeSave = now;
+    save();
+  }
+}
+
+function startTimeTracking() {
+  const poke = () => clock.activity(Date.now());
+  for (const ev of ["pointerdown", "keydown", "wheel", "touchstart", "input", "scroll"])
+    window.addEventListener(ev, poke, { passive: true, capture: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      flushTime(true, true); // the time up to leaving counts
+    } else {
+      clock.take(Date.now(), false); // drop the time spent away
+      poke();
+    }
+  });
+  window.addEventListener("pagehide", () => flushTime(true, true));
+  setInterval(() => flushTime(), 15_000);
+  timeBucket = currentBucket();
 }
 
 let ctx: Ctx;
@@ -63,6 +135,7 @@ async function boot() {
       shownAt: 0,
       sessionDecks: null,
       scratch: "",
+      timeRange: 7,
     };
     window.addEventListener("hashchange", () => {
       tutor.closeTutor();
@@ -76,6 +149,7 @@ async function boot() {
     });
     document.addEventListener("keydown", onKey);
     render();
+    startTimeTracking();
     registerServiceWorker();
     startLiveLink();
   } catch (err) {
@@ -124,6 +198,7 @@ function go(hash: string) {
 }
 
 function render() {
+  flushTime();
   const r = route();
   const views: Record<string, () => string> = {
     home: viewHome,
@@ -144,6 +219,7 @@ function render() {
       : `<nav class="tabs">${tab("home", "Today")}${tab("goals", "Goals")}${tab("stats", "Progress")}${tab("settings", "Settings")}</nav>`;
   viewers?.disposeViewers();
   app().innerHTML = `<main>${body}</main>${nav}`;
+  timeBucket = currentBucket();
   markSpeakable(app());
   window.scrollTo(0, 0);
   mount3d();
@@ -288,9 +364,22 @@ function viewHome(): string {
   // Focus: what to review.
   const weak = weakSpots(state, index, scheduler, now, 5);
   const recent = recentlyLearned(state, index, now, 3).slice(0, 6);
+  const all = dailyTime(state);
+  const refreshers = subjects(index)
+    .map(({ subject, decks }) => ({ subject, u: understanding(state, index, scheduler, now, decks, { startedOnly: true, all }) }))
+    .filter((r) => r.u.refresher.need === "now" && r.u.refresher.conceptIds.length)
+    .slice(0, 3);
+  const refresherHtml = refreshers.length
+    ? `<p class="muted small">Refresher suggested:</p><ul class="weak">${refreshers
+        .map(
+          (r) =>
+            `<li><button class="small" data-action="drill" data-ids="${esc(r.u.refresher.conceptIds.join(","))}">Refresh ${esc(r.subject)} · ${r.u.refresher.conceptIds.length} concepts · ~${r.u.refresher.minutes} min</button><small>${esc(r.u.refresher.reasons[0] ?? "")}</small></li>`,
+        )
+        .join("")}</ul>`
+    : "";
   const focus =
-    weak.length || recent.length
-      ? `<h2 class="section">Focus</h2><div class="card focus">
+    weak.length || recent.length || refresherHtml
+      ? `<h2 class="section">Focus</h2><div class="card focus">${refresherHtml}
         ${
           weak.length
             ? `<p class="muted small">Weak spots from your recent reviews:</p><ul class="weak">${weak
@@ -503,6 +592,11 @@ function viewDeck(deckId: string): string {
       ${deck.explore === "brain" ? `<a class="button" href="#/atlas">🧠 Explore the 3D brain atlas</a>` : ""}
     </div>
     ${deckGoal ? goalProgressHtml(deckGoal) : `<a class="button wide" href="#/goals/${encodeURIComponent(deck.id)}">🎯 Set a goal for this topic</a>`}
+    ${(() => {
+      const u = understanding(ctx.state, ctx.index, ctx.scheduler, now, [deck]);
+      return `<h2 class="section">Your understanding</h2>
+        <div class="card understanding"><div class="u-head">${understandingBar(u)}<span>${levelPill(u)}</span></div>${understandingDetail(u)}</div>`;
+    })()}
     <h2 class="section">Lecture material</h2>
     <ul class="resources">${resources}${userLinksHtml(deck.id)}</ul>
     ${addLinkForm(deck.id, "Add your own lecture slides, recordings or notes for this topic")}
@@ -657,7 +751,7 @@ function openCoach() {
   tutor.openTutor({
     key: "coach",
     title: "Your goals and recent study",
-    context: coachingSnapshot(ctx.state, ctx.index, ctx.scheduler, now, plan.dueTotal),
+    context: `${coachingSnapshot(ctx.state, ctx.index, ctx.scheduler, now, plan.dueTotal)}\n${timeSnapshot(ctx.state, ctx.index, ctx.scheduler, now)}`,
     mode: "coach",
     starters: [
       { label: "How am I doing?", prompt: "How am I doing against my goals? Be honest." },
@@ -807,7 +901,7 @@ function publishScreen() {
     body: JSON.stringify({
       route: location.hash,
       screenText: screenText(),
-      progress: coachingSnapshot(ctx.state, ctx.index, ctx.scheduler, now, plan.dueTotal),
+      progress: `${coachingSnapshot(ctx.state, ctx.index, ctx.scheduler, now, plan.dueTotal)}\n${timeSnapshot(ctx.state, ctx.index, ctx.scheduler, now)}`,
     }),
   }).catch(() => {});
 }
@@ -895,6 +989,7 @@ function viewStats(): string {
       <div><b>${items.filter((i) => i.phase === "learning").length}</b><span>learning</span></div>
       <div><b>${reviews}</b><span>reviews</span></div>
     </div>
+    ${viewTime()}
     <h2 class="section">Upcoming reviews</h2>
     <div class="card forecast">${bars}</div>
     <h2 class="section">Calibration</h2>
@@ -902,6 +997,221 @@ function viewStats(): string {
       <p class="muted">Does the model's predicted recall match what actually happens? If "actual" runs well below "predicted", reviews are coming too late.</p>
       <table class="cal"><thead><tr><th>Bin</th><th>Predicted</th><th>Actual</th><th>n</th></tr></thead><tbody>${calRows}</tbody></table>
     </div>`;
+}
+
+// ---------- study time & understanding ----------
+
+const SERIES_SLOTS = 7;
+
+/** Fixed colour per subject: the most-studied subjects (all time) get slots 1–7, so
+ * changing the chart range never repaints a subject. The rest fold into "Other". */
+function subjectColors(all: DayTime[]): Map<string, string> {
+  const totals = [...timeBySubject(ctx.index, all)].filter(([s]) => s !== GENERAL).sort((a, b) => b[1] - a[1]);
+  return new Map(totals.slice(0, SERIES_SLOTS).map(([s], i) => [s, `var(--s${i + 1})`]));
+}
+
+interface TimeBin {
+  label: string;
+  title: string;
+  bySubject: Map<string, number>;
+  total: number;
+  estimated: boolean;
+}
+
+function timeBins(win: DayTime[], range: number): TimeBin[] {
+  const fmtDay = (k: string) => new Date(k + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const groups: DayTime[][] = [];
+  if (range > 30) {
+    // Weekly bars for long ranges.
+    for (const d of win) {
+      const wk = weekStart(d.day);
+      const last = groups[groups.length - 1];
+      if (last && weekStart(last[0].day) === wk) last.push(d);
+      else groups.push([d]);
+    }
+  } else for (const d of win) groups.push([d]);
+  return groups.map((g, i) => {
+    const bySubject = timeBySubject(ctx.index, g);
+    const total = g.reduce((n, d) => n + d.total, 0);
+    const first = g[0].day;
+    const label =
+      range === 7
+        ? new Date(first + "T12:00:00").toLocaleDateString(undefined, { weekday: "narrow" })
+        : range === 30
+          ? i % 7 === 0 ? fmtDay(first) : ""
+          : i % 3 === 0 ? fmtDay(first) : "";
+    const title = g.length > 1 ? `Week of ${fmtDay(first)}` : fmtDay(first);
+    return { label, title, bySubject, total, estimated: g.some((d) => d.estimated && d.total > 0) };
+  });
+}
+
+function timeChartSvg(bins: TimeBin[], colors: Map<string, string>): string {
+  const W = 340,
+    H = 150,
+    top = 16,
+    bottom = 20;
+  const plotH = H - top - bottom;
+  const max = Math.max(60_000, ...bins.map((b) => b.total));
+  const n = bins.length;
+  const slot = W / n;
+  const barW = Math.max(2, slot - (n > 14 ? 2 : 6));
+  const order = [...colors.keys()];
+  const fill = (subj: string) => colors.get(subj) ?? "var(--s-other)";
+  let bars = "";
+  bins.forEach((b, i) => {
+    const x = i * slot + (slot - barW) / 2;
+    let y = top + plotH;
+    const parts = [...b.bySubject].sort((p, q) => {
+      const a = order.indexOf(p[0]), c = order.indexOf(q[0]);
+      return (a < 0 ? 99 : a) - (c < 0 ? 99 : c);
+    });
+    const segs = parts
+      .map(([subj, ms]) => {
+        const h = (ms / max) * plotH;
+        y -= h;
+        return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, h).toFixed(1)}" fill="${fill(subj)}" stroke="var(--surface)" stroke-width="1"/>`;
+      })
+      .join("");
+    const detail = `${b.title}: ${fmtDuration(b.total)}${b.estimated ? " (estimated)" : ""}${parts.length ? " — " + [...parts].sort((p, q) => q[1] - p[1]).map(([s, ms]) => `${s} ${fmtDuration(ms)}`).join(", ") : ""}`;
+    bars += `<g class="tbar${b.estimated ? " est" : ""}">${segs}<rect class="hit" x="${(i * slot).toFixed(1)}" y="0" width="${slot.toFixed(1)}" height="${H}" fill="transparent" data-action="time-bar" data-detail="${esc(detail)}"><title>${esc(detail)}</title></rect>
+      ${b.label ? `<text x="${(i * slot + slot / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle">${esc(b.label)}</text>` : ""}</g>`;
+  });
+  const grid = `<line x1="0" x2="${W}" y1="${top}" y2="${top}" class="grid"/><line x1="0" x2="${W}" y1="${top + plotH}" y2="${top + plotH}" class="axis"/>
+    <text x="0" y="${top - 5}" class="ylab">${fmtDuration(max)}</text>`;
+  return `<svg class="time-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Study time per ${n > 31 ? "week" : "day"}, stacked by subject">${grid}${bars}</svg>`;
+}
+
+const pctTxt = (x: number | null) => (x === null ? "—" : `${Math.round(x * 100)}%`);
+const NEED_LABEL = { none: "", soon: "Refresher soon", now: "Refresher now" };
+
+function understandingBar(u: Understanding): string {
+  return `<div class="ubar" title="${Math.round(u.knownNow * 100)}% of the topic you'd likely recall now">
+    <span style="width:${(100 * u.knownNow).toFixed(1)}%"></span></div>`;
+}
+
+function levelPill(u: Understanding): string {
+  return `<span class="pill lvl-${u.level}">${LEVEL_LABEL[u.level]}</span>${
+    u.refresher.need !== "none" ? `<span class="pill need-${u.refresher.need}">${NEED_LABEL[u.refresher.need]}</span>` : ""
+  }`;
+}
+
+/** Full breakdown of an understanding estimate, with the refresher action. */
+function understandingDetail(u: Understanding, scopeNote = ""): string {
+  if (!u.seen && !u.timeMs) return `<p class="muted small">Not studied yet.</p>`;
+  const last = u.lastStudied === null ? "—" : fmtAgo(Date.now() - u.lastStudied);
+  const metric = (v: string, l: string) => `<div><b>${v}</b><span>${l}</span></div>`;
+  const reasons = u.refresher.reasons.length ? `<ul class="reasons">${u.refresher.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : "";
+  const action =
+    u.refresher.conceptIds.length
+      ? `<button class="${u.refresher.need === "now" ? "primary" : ""}" data-action="drill" data-ids="${esc(u.refresher.conceptIds.join(","))}">Refresh ${u.refresher.conceptIds.length} concept${u.refresher.conceptIds.length === 1 ? "" : "s"} (~${u.refresher.minutes} min)</button>`
+      : "";
+  const goal = u.goals.length
+    ? `<p class="muted small">${u.goals
+        .map((p) => `${p.goal.target === "master" ? "Master" : "Learn"} by ${p.goal.by}: ${p.done}/${p.total}, ${STATUS_LABEL[p.status] ?? p.status}`)
+        .join(" · ")}${u.goalMinutes ? ` · about <b>${fmtDuration(u.goalMinutes * 60_000)}</b> of study left (≈${fmtDuration((u.goalMinutes * 60_000) / Math.max(1, Math.min(...u.goals.map((p) => p.daysLeft))))}/day)` : ""}</p>`
+    : "";
+  return `<div class="umetrics">
+      ${metric(pctTxt(u.knownNow), "of topic recallable now")}
+      ${metric(pctTxt(u.recallNow), "recall of what you've met")}
+      ${metric(`${u.seen}/${u.total}`, `met · ${u.kept} kept`)}
+      ${metric(pctTxt(u.accuracy30), "right first time (30d)")}
+      ${metric(u.durabilityDays === null ? "—" : fmtInterval(u.durabilityDays), "typical memory lasts")}
+      ${metric(fmtDuration(u.timeMs), `studied · ${fmtDuration(u.time7Ms)} this week`)}
+    </div>
+    <p class="muted small">Best guess from ${u.reviews} review${u.reviews === 1 ? "" : "s"} (${u.confidence} confidence). Last studied ${last}.${
+      Math.abs(u.calibration - 1) >= 0.08
+        ? ` You recall ${u.calibration < 1 ? "less" : "more"} on this topic than the memory model predicts, so the estimate is adjusted ${u.calibration < 1 ? "down" : "up"} (×${u.calibration.toFixed(2)}).`
+        : ""
+    }${scopeNote ? " " + scopeNote : ""}</p>
+    ${goal}${reasons}${action}`;
+}
+
+function fmtAgo(ms: number): string {
+  const d = Math.floor(ms / DAY_MS);
+  if (d <= 0) return "today";
+  if (d === 1) return "yesterday";
+  return `${d} days ago`;
+}
+
+function viewTime(): string {
+  const now = Date.now();
+  const { state, index, scheduler } = ctx;
+  const all = dailyTime(state);
+  const range = ctx.timeRange;
+  const win = timeWindow(state, now, range, all);
+  const colors = subjectColors(all);
+  const bins = timeBins(win, range);
+  const total = win.reduce((n, d) => n + d.total, 0);
+  const studyDays = win.filter((d) => d.total > 0).length;
+  const today = win[win.length - 1].total;
+  const rangeBtn = (r: number) => `<button class="small ${range === r ? "primary" : "ghost"}" data-action="time-range" data-range="${r}">${r}d</button>`;
+
+  const inRange = timeBySubject(index, win);
+  const allTime = timeBySubject(index, all);
+  const legendItems = [...colors.keys()].filter((s) => inRange.get(s));
+  const hasOther = [...inRange.keys()].some((s) => !colors.has(s) && inRange.get(s));
+  const legend = [...legendItems.map((s) => [s, colors.get(s)!] as const), ...(hasOther ? [["Other & general", "var(--s-other)"] as const] : [])]
+    .map(([s, c]) => `<span class="lg"><i style="background:${c}"></i>${esc(s)}</span>`)
+    .join("");
+
+  const rows = subjects(index)
+    .map(({ subject, decks }) => {
+      const u = understanding(state, index, scheduler, now, decks, { startedOnly: true, all });
+      return { subject, decks, u, t: inRange.get(subject) ?? 0, tAll: allTime.get(subject) ?? 0 };
+    })
+    .filter((r) => r.u.seen || r.tAll)
+    .sort((a, b) => b.t - a.t || b.tAll - a.tAll);
+  const untouched = subjects(index).length - rows.length;
+  const table = rows.length
+    ? rows
+        .map(({ subject, decks, u, t, tAll }) => {
+          const levels =
+            decks.length > 1
+              ? decks
+                  .map((d) => {
+                    const ud = understanding(state, index, scheduler, now, [d], { all });
+                    if (!ud.seen && !ud.timeMs) return "";
+                    return `<div class="level-row"><a href="#/deck/${encodeURIComponent(d.id)}">${esc(d.title)}</a>
+                      <span class="muted small">${fmtDuration(ud.timeMs)} · ${pctTxt(ud.knownNow)} known · ${ud.seen}/${ud.total} met</span>
+                      <span>${levelPill(ud)}</span></div>`;
+                  })
+                  .join("")
+              : "";
+          const started = decks.filter((d) => d.concepts.some((c) => state.items[c.id] && state.items[c.id].phase !== "new")).length;
+          const scope = decks.length > 1 ? `Covers the ${started} of ${decks.length} levels you've started.` : "";
+          return `<details class="subj-row">
+            <summary>
+              <i class="sw" style="background:${colors.get(subject) ?? "var(--s-other)"}"></i>
+              <span class="subj-name">${esc(subject)}</span>
+              <span class="subj-time"><b>${fmtDuration(t)}</b><small>${fmtDuration(tAll)} total</small></span>
+              <span class="subj-u">${understandingBar(u)}<small>${pctTxt(u.knownNow)} · ${LEVEL_LABEL[u.level]}</small></span>
+              ${u.refresher.need !== "none" ? `<span class="pill need-${u.refresher.need}" title="${esc(u.refresher.reasons.join("; "))}">${u.refresher.need === "now" ? "refresh" : "soon"}</span>` : `<span></span>`}
+            </summary>
+            <div class="subj-body">${understandingDetail(u, scope)}${levels ? `<div class="levels">${levels}</div>` : ""}</div>
+          </details>`;
+        })
+        .join("")
+    : `<p class="muted small">Study a topic and your time and understanding appear here.</p>`;
+  const general = allTime.get(GENERAL) ?? 0;
+  const anyEstimated = bins.some((b) => b.estimated);
+
+  return `
+    <h2 class="section">Study time</h2>
+    <div class="card time">
+      <div class="range">${rangeBtn(7)}${rangeBtn(30)}${rangeBtn(90)}</div>
+      <div class="time-head"><div class="today-nums">
+        <div><b>${fmtDuration(today)}</b><span>today</span></div>
+        <div><b>${fmtDuration(total)}</b><span>last ${range} days</span></div>
+        <div><b>${fmtDuration(studyDays ? total / studyDays : 0)}</b><span>per study day</span></div>
+      </div></div>
+      ${total ? timeChartSvg(bins, colors) : `<p class="muted small">No study time in the last ${range} days.</p>`}
+      <div class="legend">${legend}</div>
+      <p id="time-detail" class="muted small">Tap a bar for details.${anyEstimated ? " Faded bars are estimated from your answers (before time tracking began)." : ""}</p>
+    </div>
+    <h2 class="section">By subject</h2>
+    <p class="muted small">Time counts only while the app is open and in use. Understanding is a best guess from the memory model: the share of the subject you'd likely recall right now, how long memories last and how often you get cards right. Tap a subject for the breakdown.</p>
+    <div class="card subj-table">${table}</div>
+    <p class="muted small">${untouched ? `${untouched} subject${untouched === 1 ? "" : "s"} not started yet. ` : ""}${general ? `${fmtDuration(general)} on Today, Goals and Settings.` : ""}</p>`;
 }
 
 function viewSettings(): string {
@@ -1058,6 +1368,20 @@ function onClick(e: Event) {
       return startSession({ deckFilter: [el.dataset.deck!], extraNew: 0 });
     case "drill":
       return startSession({ focus: (el.dataset.ids ?? "").split(",").filter(Boolean) });
+    case "time-range": {
+      const y = window.scrollY;
+      ctx.timeRange = Number(el.dataset.range) === 90 ? 90 : Number(el.dataset.range) === 30 ? 30 : 7;
+      render();
+      window.scrollTo(0, y);
+      return;
+    }
+    case "time-bar": {
+      const out = document.getElementById("time-detail");
+      if (out) out.textContent = el.dataset.detail ?? "";
+      app().querySelectorAll(".tbar.sel").forEach((g) => g.classList.remove("sel"));
+      el.closest(".tbar")?.classList.add("sel");
+      return;
+    }
     case "ask":
       if (el.dataset.concept) return askAboutConcept(el.dataset.concept);
       return askAboutCard(el.dataset.ask);

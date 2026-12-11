@@ -34,6 +34,7 @@ export function deserialize(raw: string | null): AppState {
     },
     checkins: Array.isArray(parsed.checkins) ? parsed.checkins : [],
     links: parsed.links && typeof parsed.links === "object" ? parsed.links : {},
+    time: parsed.time && typeof parsed.time === "object" ? parsed.time : {},
   };
 }
 

@@ -81,6 +81,7 @@ export function emptyState(): AppState {
     goals: defaultGoals(),
     checkins: [],
     links: {},
+    time: {},
   };
 }
 

@@ -76,6 +76,32 @@ The **Today** page works out what you need from what you've done recently:
 - **Weekly check-in**: rate last week and write what got in the way. A when-and-where
   study plan and your "why" are shown back to you.
 
+## Study time and understanding
+
+The app logs **active study time** per topic: it counts only while the app is visible
+and you've touched it in the last two minutes, and credits the topic on screen (the
+current card's deck in a session, or the deck or concept page). Time from before
+tracking began is estimated from the gaps between your answers.
+
+**Progress** shows a stacked chart of time per day (7 or 30 days) or per week (90 days)
+by subject (tap a bar for its breakdown), then a table of subjects with time spent and
+a **best-guess understanding**:
+
+- **Recallable now**: the share of the subject you'd likely recall today, from the
+  memory model, scaled by how your actual answers on that topic compare with its
+  predictions (if you get fewer right than it expects, the estimate goes down).
+- Recall of what you've met, concepts met and kept, first-try accuracy over 30 days,
+  how long your memories typically last, and how much evidence the guess rests on.
+- A level (just begun, developing, solid, strong) and a **refresher** verdict (soon or
+  now) with reasons: concepts fading or repeatedly missed, a long break, low accuracy,
+  or a topic goal behind pace or close to its date. One tap drills those concepts, with
+  a time estimate based on your own pace. With a goal, it also estimates the study time
+  left and the minutes per day needed.
+
+Each topic page shows the same breakdown, Today suggests the most urgent refreshers,
+and Claude's coach (and the MCP `get_study_progress` tool) sees the time and
+understanding summary too.
+
 ## Ask Claude
 
 After revealing an answer (or on any concept page), **Ask Claude** opens a chat that

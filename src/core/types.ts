@@ -184,4 +184,6 @@ export interface AppState {
   checkins: WeeklyCheckin[];
   /** Deck id or concept id -> the user's own lecture links. */
   links: Record<string, UserLink[]>;
+  /** Day key -> deck id (or "_app") -> active milliseconds in the app (see time.ts). */
+  time: Record<string, Record<string, number>>;
 }

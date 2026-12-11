@@ -1,6 +1,8 @@
 ---
 id: ml-modern
 title: Machine Learning & Modern Architectures
+subject: Computer Science
+level: 3
 track: OSSU · Core applications + supplementary
 description: From supervised learning and gradient descent to backprop, transformers, attention, pretraining and fine-tuning. The ML Specialization is OSSU; the deep learning / transformer sources are supplementary.
 ---

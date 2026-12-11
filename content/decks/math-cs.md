@@ -1,6 +1,8 @@
 ---
 id: math-cs
 title: Math for Computer Science
+subject: Computer Science
+level: 2
 track: OSSU · Core math + Advanced math
 description: Proofs, number theory, counting, probability, calculus and linear algebra — MIT 6.042J, MIT 18.01, 3Blue1Brown/MIT 18.06 and Harvard Stat 110.
 ---

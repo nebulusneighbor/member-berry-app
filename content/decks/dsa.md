@@ -1,6 +1,8 @@
 ---
 id: dsa
 title: Data Structures & Algorithms
+subject: Computer Science
+level: 2
 track: OSSU · Core theory
 description: Asymptotics, divide and conquer, sorting, hashing, heaps, graphs, greedy algorithms, dynamic programming and NP-completeness (Roughgarden's Algorithms 1 & 2).
 ---
