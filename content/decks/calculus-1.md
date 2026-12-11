@@ -1,6 +1,6 @@
 ---
 id: calculus-1
-title: Calculus 1
+title: Mathematics 2: Calculus 1
 subject: Mathematics
 level: 2
 track: Mathematics · Single-variable calculus
