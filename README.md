@@ -112,6 +112,19 @@ sees the lesson, the question, the answer, what you typed and the lecture links.
 can check your answer, explain why, go deeper or quiz you. **Talk through my progress**
 gives Claude your goals and last two weeks so it can coach you and help re-plan.
 
+The chat stays open while you study: move to the next card (or back) and it switches to
+that card's own conversation, with each card keeping its thread and a reply that is still
+streaming finishing in the background. **📌 Pin** keeps one conversation while you move
+around; **▾** shrinks it to a bar so you can read the card.
+
+## Moving around a session
+
+**← Back / Forward →** (or the arrow keys) step through the cards you've already done
+this session, read-only: the question, what you typed, the answer, the grade you gave
+and the lesson. **🕘 Reviewed** lists them; tap one to jump to it. The end-of-session
+summary lists everything too, and **Progress → What I've reviewed** shows the last two
+weeks by day, each linking to its concept page.
+
 Two ways to connect (Settings → Claude):
 
 - **Claude Code on this computer** (no key): a small local bridge passes each chat to

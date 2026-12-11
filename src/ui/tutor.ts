@@ -113,24 +113,64 @@ interface Thread {
   backend: "bridge" | "api" | null;
   /** What the drawer shows (the API history also holds thinking blocks). */
   view: { role: "user" | "assistant" | "error"; text: string }[];
+  /** Unsent text in the input box, kept while the learner moves between cards. */
+  draft: string;
 }
 
 const threads = new Map<string, Thread>();
 let current: Thread | null = null;
 let sdk: SDK | null = null;
 let running: { abort(): void } | null = null;
+/** The thread whose reply is streaming (it may not be the one on screen). */
+let runningThread: Thread | null = null;
 let drawer: HTMLElement | null = null;
+/** Pinned: stay on this conversation instead of following the card on screen. */
+let pinned = false;
+/** Collapsed to its header so the card underneath can be read. */
+let minimized = false;
 
 export const isOpen = () => !!current;
 export const openKey = () => current?.topic.key ?? null;
 
-export function openTutor(topic: TutorTopic, ask?: string): void {
+function threadFor(topic: TutorTopic): Thread {
   let t = threads.get(topic.key);
   if (!t) {
-    t = { topic, messages: [], view: [], bridgeSession: null, backend: null };
+    t = { topic, messages: [], view: [], bridgeSession: null, backend: null, draft: "" };
     threads.set(topic.key, t);
   } else t.topic = topic; // fresher context (e.g. the learner's typed answer)
+  return t;
+}
+
+/** The thread whose input box is currently in the drawer. */
+let drawnThread: Thread | null = null;
+
+function saveDraft() {
+  const ta = drawer?.querySelector<HTMLTextAreaElement>("textarea.tutor-text");
+  if (ta && drawnThread) drawnThread.draft = ta.value;
+}
+
+/**
+ * The learner moved to another card or page while the chat is open: switch to that
+ * card's own conversation (each card keeps its thread), unless the chat is pinned.
+ * A reply still streaming for the previous card keeps going and is there on return.
+ */
+export function followTutor(topic: TutorTopic | null): void {
+  if (!current) return;
+  if (!topic || pinned) {
+    if (current.topic.key === topic?.key) current.topic = topic;
+    return draw();
+  }
+  saveDraft();
+  current = threadFor(topic);
+  draw();
+}
+
+export function openTutor(topic: TutorTopic, ask?: string): void {
+  saveDraft();
+  const t = threadFor(topic);
   current = t;
+  minimized = false;
+  if (pinned && current.topic.key !== topic.key) pinned = false;
   ensureDrawer();
   draw();
   const opened = t;
@@ -146,11 +186,13 @@ export function openTutor(topic: TutorTopic, ask?: string): void {
 /** Backend shown in the drawer (resolved when it opens). */
 let via: "bridge" | "api" | null | undefined;
 
+/** Hide the drawer. A reply that is still streaming finishes in the background. */
 export function closeTutor(): void {
-  running?.abort();
-  running = null;
+  saveDraft();
   current = null;
-  drawer?.classList.remove("open");
+  pinned = false;
+  minimized = false;
+  drawer?.classList.remove("open", "min");
   document.body.classList.remove("tutor-open");
 }
 
@@ -175,15 +217,32 @@ function ensureDrawer() {
 
 function draw() {
   if (!drawer || !current) return;
+  saveDraft(); // the box is rebuilt below; keep what the learner was typing
+  drawnThread = null;
   const t = current;
   const cfg = loadConfig();
   drawer.classList.add("open");
-  document.body.classList.add("tutor-open");
+  drawer.classList.toggle("min", minimized);
+  document.body.classList.toggle("tutor-open", !minimized);
+  const busyElsewhere = !!running && runningThread !== t;
+  const busyHere = !!running && runningThread === t;
   const viaLabel = via === "bridge" ? " · via Claude Code" : via === "api" ? " · via API key" : "";
   const head = `<header class="tutor-head">
       <div><b>${t.topic.mode === "coach" ? "Coach" : "Ask Claude"}</b><div class="muted small">${esc(t.topic.title)}${viaLabel}</div></div>
-      ${t.view.length ? `<button class="ghost small" data-tutor="clear" title="Start over">New chat</button>` : ""}
+      ${t.view.length && !minimized ? `<button class="ghost small" data-tutor="clear" title="Start over">New chat</button>` : ""}
+      ${
+        t.topic.mode === "tutor"
+          ? `<button class="ghost small${pinned ? " on" : ""}" data-tutor="pin" aria-pressed="${pinned}" title="${
+              pinned ? "Pinned: this chat stays while you move between cards. Tap to follow the card on screen." : "Following the card on screen. Tap to keep this chat while you move around."
+            }">${pinned ? "📌 Pinned" : "📌"}</button>`
+          : ""
+      }
+      <button class="ghost small" data-tutor="min" aria-label="${minimized ? "Expand" : "Minimize"}" title="${minimized ? "Expand" : "Minimize (keep the chat, see the card)"}">${minimized ? "▴" : "▾"}</button>
       <button class="ghost small" data-tutor="close" aria-label="Close">✕</button></header>`;
+  if (minimized) {
+    drawer.innerHTML = head;
+    return;
+  }
 
   if (via === undefined) {
     drawer.innerHTML = `${head}<div class="tutor-log"><p class="muted small">Connecting…</p></div>`;
@@ -214,14 +273,16 @@ function draw() {
   drawer.innerHTML = `${head}
     <div class="tutor-log">${log}</div>
     <div class="tutor-starters">${starters}</div>
+    ${busyElsewhere ? `<p class="muted small tutor-busy">Claude is still answering about “${esc(runningThread!.topic.title)}”. You can type; send once it finishes.</p>` : ""}
     <form class="tutor-input">
-      <textarea class="tutor-text" rows="2" placeholder="Ask a follow-up…" ${running ? "disabled" : ""}></textarea>
+      <textarea class="tutor-text" rows="2" placeholder="Ask a follow-up…">${esc(t.draft)}</textarea>
       ${
-        running
+        busyHere
           ? `<button type="button" data-tutor="stop">Stop</button>`
-          : `<button class="primary" type="submit">Send</button>`
+          : `<button class="primary" type="submit" ${running ? "disabled" : ""}>Send</button>`
       }
     </form>`;
+  drawnThread = t;
   const logEl = drawer.querySelector(".tutor-log")!;
   logEl.scrollTop = logEl.scrollHeight;
 }
@@ -262,8 +323,15 @@ function onDrawerClick(e: Event) {
     case "stop":
       running?.abort();
       return;
+    case "pin":
+      pinned = !pinned;
+      return draw();
+    case "min":
+      saveDraft();
+      minimized = !minimized;
+      return draw();
     case "clear":
-      running?.abort();
+      if (runningThread === current) running?.abort();
       current.messages = [];
       current.view = [];
       current.bridgeSession = null;
@@ -288,7 +356,11 @@ function onDrawerSubmit(e: Event) {
   }
   const ta = form.querySelector("textarea");
   const text = ta?.value.trim();
-  if (text) void send(text);
+  if (text && !running) {
+    ta!.value = "";
+    current!.draft = "";
+    void send(text);
+  }
 }
 
 async function send(text: string) {
@@ -312,6 +384,7 @@ async function send(text: string) {
   const reply = t.view[t.view.length - 1];
   let aborted = false;
   running = { abort: () => (aborted = true) };
+  runningThread = t;
   draw();
 
   let frame = 0;
@@ -371,7 +444,8 @@ async function send(text: string) {
   } finally {
     if (frame) cancelAnimationFrame(frame);
     running = null;
-    if (current === t) draw();
+    runningThread = null;
+    if (current) draw();
   }
 }
 
@@ -383,6 +457,7 @@ async function sendViaBridge(t: Thread, text: string, cfg: TutorConfig) {
   const reply = t.view[t.view.length - 1];
   const ctl = new AbortController();
   running = { abort: () => ctl.abort() };
+  runningThread = t;
   draw();
   let frame = 0;
   const paint = () => {
@@ -445,6 +520,7 @@ async function sendViaBridge(t: Thread, text: string, cfg: TutorConfig) {
       t.view.push({ role: "error", text: error + hint });
     }
     running = null;
-    if (current === t) draw();
+    runningThread = null;
+    if (current) draw();
   }
 }

@@ -250,6 +250,11 @@ test("session: pretest -> study -> delayed recall; misses are re-asked", () => {
     } else session.answer(3);
   }
   assert.ok(session.done);
+  // Every finished card is in the history, in order, with the grade given on recalls.
+  assert.equal(session.history.length, session.queue.length);
+  session.history.forEach((h, k) => assert.deepEqual(h.step, session.queue[k]));
+  assert.ok(session.history.every((h) => (h.step.type === "recall") === (h.grade !== null)));
+  assert.ok(session.history.some((h) => h.step.conceptId === "beta/b1" && h.grade === 1));
   const b1Attempts = session.results.filter((r) => r.conceptId === "beta/b1");
   assert.equal(b1Attempts.length, 2);
   assert.equal(state.newIntroduced[dayKey(T0)], 3);

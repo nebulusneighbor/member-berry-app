@@ -56,6 +56,12 @@ interface Ctx {
   scratch: string;
   /** Days shown in the study-time chart. */
   timeRange: 7 | 30 | 90;
+  /** Looking back at a finished card: its index in session.history (null = the live card). */
+  viewing: number | null;
+  /** What was typed on each finished card, by session.history index. */
+  mine: string[];
+  /** The "what I've reviewed" list is open in the session. */
+  showLog: boolean;
 }
 
 // ---------- study-time tracking ----------
@@ -136,11 +142,12 @@ async function boot() {
       sessionDecks: null,
       scratch: "",
       timeRange: 7,
+      viewing: null,
+      mine: [],
+      showLog: false,
     };
-    window.addEventListener("hashchange", () => {
-      tutor.closeTutor();
-      render();
-    });
+    // The Claude chat stays open while navigating; it follows the page (see syncTutor).
+    window.addEventListener("hashchange", () => render());
     document.addEventListener("click", onClick);
     document.addEventListener("change", onChange);
     document.addEventListener("input", (e) => {
@@ -208,6 +215,7 @@ function render() {
     atlas: viewAtlas,
     goals: () => viewGoals(r.arg),
     stats: viewStats,
+    history: viewHistory,
     settings: viewSettings,
   };
   const body = (views[r.name] ?? viewHome)();
@@ -224,6 +232,7 @@ function render() {
   window.scrollTo(0, 0);
   mount3d();
   schedulePublish();
+  syncTutor();
   const status = document.getElementById("bridge-status");
   if (status)
     void tutor.checkBridge(true).then((up) => {
@@ -454,9 +463,70 @@ function goalProgressHtml(p: TopicGoalProgress, withRemove = false): string {
     </div>`;
 }
 
+const STEP_LABEL = { pretest: "Guess first", study: "Learn", recall: "Review" } as const;
+
+/** Back/forward through this session's finished cards, and the list of what was reviewed. */
+function sessionNav(s: Session): string {
+  const n = s.history.length;
+  if (!n) return "";
+  const v = ctx.viewing;
+  const where = v === null ? (s.done ? "" : "Current card") : `Card ${v + 1} of ${n} done`;
+  const log = ctx.showLog ? `<ol class="session-log">${s.history.map((h, i) => historyRow(s, h, i)).join("")}</ol>` : "";
+  return `<div class="session-nav">
+      <button class="small" data-action="nav-back" ${v === 0 ? "disabled" : ""} title="Previous card (←)">← Back</button>
+      <span class="muted small">${where}</span>
+      ${v !== null ? `<button class="small" data-action="nav-fwd" title="Next card (→)">Forward →</button>` : ""}
+      ${v !== null && !s.done ? `<button class="small primary" data-action="nav-live">Return to current</button>` : ""}
+      <button class="small ghost" data-action="toggle-log" aria-expanded="${ctx.showLog}">🕘 Reviewed (${n})</button>
+    </div>${log}`;
+}
+
+function gradePill(g: Grade | null): string {
+  return g === null ? "" : `<span class="pill gp g${g}">${GRADE_LABELS[g]}</span>`;
+}
+
+function historyRow(s: Session, h: Session["history"][number], i: number): string {
+  const c = s.concept(h.step);
+  const here = ctx.viewing === i ? " class=\"here\"" : "";
+  return `<li${here}><button class="linkish" data-action="nav-to" data-i="${i}">
+      <span class="chip step-${h.step.type}">${STEP_LABEL[h.step.type]}</span> ${esc(c.title)}</button> ${gradePill(h.grade)}</li>`;
+}
+
+/** A finished card, shown read-only: the question, what was typed, the answer and the grade given. */
+function viewPastCard(s: Session, i: number): string {
+  const h = s.history[i];
+  const c = s.concept(h.step);
+  const deck = ctx.index.decks.find((d) => d.id === c.deckId)!;
+  const p = s.prompt(h.step);
+  const mine = ctx.mine[i] ?? "";
+  const body =
+    h.step.type === "study" || !p
+      ? `<h2>${esc(c.title)}</h2><div class="md">${md(c.explanation)}</div>${lectureHtml(c)}`
+      : `<div class="concept-title">${esc(c.title)}</div>
+        <div class="question md">${md(p.question)}</div>
+        ${mine ? `<div class="mine"><div class="label">${h.step.type === "pretest" ? "Your guess" : "Your answer"}</div><div class="pre">${esc(mine)}</div></div>` : ""}
+        <div class="answer"><div class="label">Answer</div><div class="md">${md(p.answer)}</div></div>
+        ${h.grade !== null ? `<p class="small">You graded it ${gradePill(h.grade)}</p>` : ""}
+        <details class="lesson"><summary>📖 Review the lesson</summary><div class="md">${md(c.explanation)}</div></details>
+        ${lectureHtml(c)}`;
+  return `<div class="chips"><span class="chip">Looking back</span><span class="chip step-${h.step.type}">${STEP_LABEL[h.step.type]}</span><span class="chip">${esc(deck.title)}</span></div>
+    <article class="card study-card past"${speakLang(deck)}>${body}
+      <div class="actions"><button data-action="ask">💬 Ask Claude</button><a class="button ghost" href="#/concept/${encodeURIComponent(c.id)}">Open concept page</a></div>
+    </article>`;
+}
+
 function viewSession(): string {
   const s = ctx.session;
   if (!s) return `<div class="card"><p>No session running.</p><a class="button" href="#/home">Back</a></div>`;
+  if (ctx.viewing !== null && s.history[ctx.viewing]) {
+    const total = s.queue.length;
+    const pct = Math.round((100 * (total - s.remaining)) / Math.max(1, total));
+    return `<header class="session-top">
+        <button class="ghost small" data-action="quit">✕</button>
+        <div class="progress"><span style="width:${pct}%"></span></div>
+        <span class="count">${s.remaining}</span>
+      </header>${sessionNav(s)}${viewPastCard(s, ctx.viewing)}`;
+  }
   if (s.done) return viewSummary(s);
 
   const step = s.current!;
@@ -474,6 +544,7 @@ function viewSession(): string {
       <div class="progress"><span style="width:${pct}%"></span></div>
       <span class="count">${s.remaining}</span>
     </header>
+    ${sessionNav(s)}
     <div class="chips"><span class="chip step-${step.type}">${label}</span><span class="chip">${esc(deck.title)}</span></div>
     <article class="card study-card"${speakLang(deck)}>${renderStep(step)}</article>`;
 }
@@ -552,7 +623,14 @@ function viewSummary(s: Session): string {
       <div><b>${acc}</b><span>first-try</span></div>
     </div>
     <p class="muted">${tomorrow} review${tomorrow === 1 ? "" : "s"} due tomorrow. Coming back across days is what makes it stick.</p>
-    <button class="primary big" data-action="home">Done</button></div>`;
+    <button class="primary big" data-action="home">Done</button></div>
+    ${
+      s.history.length
+        ? `<div class="card"><h3>What you went through</h3><p class="muted small">Tap a card to look back at it (or use ← →). Ask Claude about any of them.</p>
+            <ol class="session-log">${s.history.map((h, i) => historyRow(s, h, i)).join("")}</ol>
+            <a class="small" href="#/history">All recent reviews →</a></div>`
+        : ""
+    }`;
 }
 
 function viewDeck(deckId: string): string {
@@ -677,7 +755,7 @@ function addLinkForm(key: string, hint: string): string {
 
 // ---------- Claude ----------
 
-function conceptContext(c: Concept, card?: { question: string; answer: string; kind: string }): string {
+function conceptContext(c: Concept, card?: { question: string; answer: string; kind: string; mine?: string }): string {
   const deck = ctx.index.decks.find((d) => d.id === c.deckId)!;
   const parts = [
     `Topic: ${deck.title} (${deck.track})`,
@@ -686,7 +764,7 @@ function conceptContext(c: Concept, card?: { question: string; answer: string; k
   ];
   if (card) {
     parts.push(`Flashcard (${card.kind}) question:\n${card.question}`, `Flashcard answer:\n${card.answer}`);
-    parts.push(`Learner's typed answer:\n${ctx.scratch.trim() || "(they didn't type one)"}`);
+    parts.push(`Learner's typed answer:\n${(card.mine ?? ctx.scratch).trim() || "(they didn't type one)"}`);
   } else {
     const qs = c.prompts.filter((p) => p.kind !== "pretest").map((p) => `- Q: ${p.question}\n  A: ${p.answer}`);
     if (qs.length) parts.push(`Practice questions on this concept:\n${qs.join("\n")}`);
@@ -703,16 +781,27 @@ function conceptContext(c: Concept, card?: { question: string; answer: string; k
   return parts.join("\n\n");
 }
 
-function askAboutCard(kind?: string) {
+/** The card on screen in the session: the live one, or a finished one being looked back at. */
+function cardOnScreen(): { step: Step; revealed: boolean; mine: string } | null {
   const s = ctx.session;
-  const step = s?.current;
-  if (!s || !step) return;
-  const c = s.concept(step);
-  const p = s.prompt(step);
-  const card = p && ctx.revealed ? { question: p.question, answer: p.answer, kind: p.kind } : undefined;
+  if (!s) return null;
+  if (ctx.viewing !== null) {
+    const h = s.history[ctx.viewing];
+    return h ? { step: h.step, revealed: true, mine: ctx.mine[ctx.viewing] ?? "" } : null;
+  }
+  return s.current ? { step: s.current, revealed: ctx.revealed, mine: ctx.scratch } : null;
+}
+
+function cardTopic(): tutor.TutorTopic | null {
+  const s = ctx.session;
+  const on = cardOnScreen();
+  if (!s || !on) return null;
+  const c = s.concept(on.step);
+  const p = s.prompt(on.step);
+  const card = p && on.revealed ? { question: p.question, answer: p.answer, kind: p.kind, mine: on.mine } : undefined;
   const starters = card
     ? [
-        ...(ctx.scratch.trim() ? [{ label: "Check my answer", prompt: "Check my answer against the card's answer. What did I get right, what did I miss?" }] : []),
+        ...(on.mine.trim() ? [{ label: "Check my answer", prompt: "Check my answer against the card's answer. What did I get right, what did I miss?" }] : []),
         { label: "Why is this the answer?", prompt: "Why is this the answer? Walk me through the reasoning." },
         { label: "Go deeper", prompt: "Go deeper: what's the underlying mechanism or idea here, and what do people commonly get wrong?" },
         { label: "Another example", prompt: "Give me a different concrete example of this." },
@@ -723,14 +812,33 @@ function askAboutCard(kind?: string) {
         { label: "Worked example", prompt: "Walk me through a worked example." },
         { label: "Why does it matter?", prompt: "Why does this matter, and where does it come up?" },
       ];
-  const first = kind === "check" ? starters[0].prompt : undefined;
-  tutor.openTutor({ key: `card:${c.id}`, title: c.title, context: conceptContext(c, card), starters, mode: "tutor" }, first);
+  return { key: `card:${c.id}`, title: c.title, context: conceptContext(c, card), starters, mode: "tutor" };
+}
+
+function askAboutCard(kind?: string) {
+  const topic = cardTopic();
+  if (!topic) return;
+  tutor.openTutor(topic, kind === "check" ? topic.starters[0].prompt : undefined);
+}
+
+/** Keep an open Claude chat on whatever the screen now shows (each card keeps its own thread). */
+function syncTutor() {
+  if (!tutor.isOpen() || tutor.openKey() === "coach") return;
+  const r = route();
+  if (r.name === "session") return tutor.followTutor(cardTopic());
+  if (r.name === "concept" && r.arg) return tutor.followTutor(conceptTopic(r.arg));
+  tutor.followTutor(null);
 }
 
 function askAboutConcept(id: string) {
+  const topic = conceptTopic(id);
+  if (topic) tutor.openTutor(topic);
+}
+
+function conceptTopic(id: string): tutor.TutorTopic | null {
   const c = ctx.index.concepts.get(id);
-  if (!c) return;
-  tutor.openTutor({
+  if (!c) return null;
+  return {
     key: `concept:${c.id}`,
     title: c.title,
     context: conceptContext(c),
@@ -742,7 +850,7 @@ function askAboutConcept(id: string) {
       { label: "Connect it", prompt: "How does this connect to the other topics I'm studying?" },
       { label: "Quiz me", prompt: "Quiz me on this one question at a time, with feedback after each answer." },
     ],
-  });
+  };
 }
 
 function openCoach() {
@@ -957,6 +1065,41 @@ function viewAtlas(): string {
     <div class="viewer3d atlas" data-model="brain" data-mode="atlas" data-params="{}"><div class="viewer3d-placeholder">Loading 3D view…</div></div>`;
 }
 
+/** Everything reviewed in the last two weeks, newest first, grouped by day. */
+function viewHistory(): string {
+  const now = Date.now();
+  const since = now - 14 * DAY_MS;
+  const events = ctx.state.log.filter((e) => e.t >= since && ctx.index.concepts.has(e.conceptId)).sort((a, b) => b.t - a.t);
+  const kindLabel = { pretest: "Guessed", study: "Learned", review: "Reviewed" } as const;
+  const byDay = new Map<string, typeof events>();
+  for (const e of events) {
+    const k = dayKey(e.t);
+    byDay.set(k, [...(byDay.get(k) ?? []), e]);
+  }
+  const days = [...byDay]
+    .map(([day, evs]) => {
+      const reviews = evs.filter((e) => e.kind === "review");
+      const missed = reviews.filter((e) => e.grade === 1).length;
+      const rows = evs
+        .map((e) => {
+          const c = ctx.index.concepts.get(e.conceptId)!;
+          const time = new Date(e.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          return `<li><span class="muted small">${time}</span>
+            <a href="#/concept/${encodeURIComponent(c.id)}">${esc(c.title)}</a>
+            <span class="muted small">${esc(deckTitle(c.deckId))} · ${kindLabel[e.kind]}</span> ${gradePill(e.grade)}</li>`;
+        })
+        .join("");
+      return `<details class="card history-day"${day === dayKey(now) ? " open" : ""}>
+          <summary><b>${day === dayKey(now) ? "Today" : day === dayKey(now - DAY_MS) ? "Yesterday" : esc(new Date(day + "T12:00:00").toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }))}</b>
+            <span class="muted small">${reviews.length} reviewed${missed ? ` · ${missed} missed` : ""} · ${evs.length - reviews.length} learned/guessed</span></summary>
+          <ol class="history-list">${rows}</ol></details>`;
+    })
+    .join("");
+  return `<h1>What you've reviewed</h1>
+    <p class="muted">The last 14 days. Open a concept to reread it, see its questions, or ask Claude about it.</p>
+    ${days || `<div class="card"><p class="muted">Nothing yet — start a session from Today.</p></div>`}`;
+}
+
 function viewStats(): string {
   const now = Date.now();
   const { state } = ctx;
@@ -983,7 +1126,7 @@ function viewStats(): string {
   const reviews = state.log.filter((e) => e.kind === "review").length;
   const items = Object.values(state.items);
   return `
-    <header class="top"><h1>Progress</h1></header>
+    <header class="top"><h1>Progress</h1><a class="button small ghost" href="#/history">🕘 What I've reviewed</a></header>
     <div class="card today-nums">
       <div><b>${items.filter((i) => i.phase === "maintenance").length}</b><span>kept</span></div>
       <div><b>${items.filter((i) => i.phase === "learning").length}</b><span>learning</span></div>
@@ -1307,12 +1450,24 @@ function startSession(opts: { deckFilter?: string[]; extraNew?: number; focus?: 
   ctx.session = new Session(state, index, scheduler, plan);
   ctx.revealed = false;
   ctx.scratch = "";
+  ctx.viewing = null;
+  ctx.mine = [];
+  ctx.showLog = false;
   ctx.shownAt = Date.now();
   go("#/session");
 }
 
+/** Finish the live card (acknowledge or grade), remembering what was typed on it. */
+function complete(finish: (s: Session) => void) {
+  const s = ctx.session;
+  if (!s || s.done) return;
+  ctx.mine[s.history.length] = ctx.scratch.trim();
+  finish(s);
+  advanceRender();
+}
+
 function advanceRender() {
-  tutor.closeTutor();
+  ctx.viewing = null;
   ctx.scratch = "";
   ctx.revealed = false;
   ctx.shownAt = Date.now();
@@ -1459,13 +1614,25 @@ function onClick(e: Event) {
       ctx.revealed = true;
       return render();
     case "ack":
-      s?.acknowledge();
-      return advanceRender();
+      return complete((ss) => ss.acknowledge());
     case "grade": {
       const ms = Date.now() - ctx.shownAt;
-      s?.answer(Number(el.dataset.grade) as Grade, ms);
-      return advanceRender();
+      return complete((ss) => ss.answer(Number(el.dataset.grade) as Grade, ms));
     }
+    case "nav-back":
+      return navigate(-1);
+    case "nav-fwd":
+      return navigate(1);
+    case "nav-live":
+      ctx.viewing = null;
+      return render();
+    case "nav-to":
+      ctx.viewing = Number(el.dataset.i);
+      ctx.showLog = false;
+      return render();
+    case "toggle-log":
+      ctx.showLog = !ctx.showLog;
+      return render();
     case "quit":
       if (!s || s.done || confirm("End this session? Progress so far is saved.")) {
         ctx.session = null;
@@ -1541,23 +1708,36 @@ function onChange(e: Event) {
 }
 
 function onKey(e: KeyboardEvent) {
-  if (route().name !== "session" || !ctx.session || ctx.session.done || tutor.isOpen()) return;
-  if ((e.target as HTMLElement).closest("textarea, input, select, button, .viewer3d")) return;
+  if (route().name !== "session" || !ctx.session) return;
+  if ((e.target as HTMLElement).closest("textarea, input, select, button, .viewer3d, #tutor")) return;
   if (e.key === "Escape") document.querySelector(".figure.zoomed")?.classList.remove("zoomed");
+  if (e.key === "ArrowLeft") return navigate(-1);
+  if (e.key === "ArrowRight") return navigate(1);
+  if (ctx.session.done || ctx.viewing !== null) return;
   const step = ctx.session.current!;
   if (e.key === " " || e.key === "Enter") {
     e.preventDefault();
     if (step.type === "study" || (step.type === "pretest" && ctx.revealed)) {
-      ctx.session.acknowledge();
-      advanceRender();
+      complete((s) => s.acknowledge());
     } else if (!ctx.revealed) {
       ctx.revealed = true;
       render();
     }
   } else if (ctx.revealed && step.type === "recall" && "1234".includes(e.key)) {
-    ctx.session.answer(Number(e.key) as Grade, Date.now() - ctx.shownAt);
-    advanceRender();
+    const ms = Date.now() - ctx.shownAt;
+    complete((s) => s.answer(Number(e.key) as Grade, ms));
   }
+}
+
+/** Step through the cards already done this session (-1 back, +1 forward toward the live card). */
+function navigate(dir: -1 | 1) {
+  const s = ctx.session;
+  if (!s || !s.history.length) return;
+  const last = s.history.length - 1;
+  if (dir < 0) ctx.viewing = ctx.viewing === null ? last : Math.max(0, ctx.viewing - 1);
+  else if (ctx.viewing === null) return;
+  else ctx.viewing = ctx.viewing >= last ? null : ctx.viewing + 1;
+  render();
 }
 
 const clampInt = (v: string, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(Number(v) || 0)));

@@ -16,6 +16,14 @@ export type Step =
   | { type: "study"; conceptId: string }
   | { type: "recall"; conceptId: string; promptId: string; isNew: boolean; attempt: number };
 
+/** A card already done in this session, for stepping back through it. */
+export interface HistoryEntry {
+  step: Step;
+  /** Grade given (recall steps only). */
+  grade: Grade | null;
+  t: number;
+}
+
 export interface SessionPlan {
   reviews: string[];
   newConcepts: string[];
@@ -191,6 +199,8 @@ export class Session {
   private pos = 0;
   private countedNew = new Set<string>();
   readonly results: { conceptId: string; grade: Grade; isNew: boolean; attempt: number }[] = [];
+  /** Every card completed so far, in order (pretests, lessons and graded recalls). */
+  readonly history: HistoryEntry[] = [];
 
   constructor(
     private state: AppState,
@@ -261,6 +271,7 @@ export class Session {
         this.state.newIntroduced[today] = (this.state.newIntroduced[today] ?? 0) + 1;
       }
     }
+    this.history.push({ step, grade: null, t: now });
     this.pos++;
   }
 
@@ -269,7 +280,9 @@ export class Session {
     const step = this.current;
     if (!step || step.type !== "recall") throw new Error("answer() needs a recall step");
     const concept = this.concept(step);
-    this.scheduler.grade(this.state, concept, grade, this.clock(), {
+    const now = this.clock();
+    this.history.push({ step, grade, t: now });
+    this.scheduler.grade(this.state, concept, grade, now, {
       promptId: step.promptId,
       kind: "review",
       responseMs,
