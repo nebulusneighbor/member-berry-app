@@ -9,8 +9,8 @@ description: An overview of the mathematics beyond calculus — logic and proof,
 ---
 
 ## Resources
-- bookofproof | [Hammack: Book of Proof (free)](https://www.people.vcu.edu/~rhammack/BookOfProof/) | Virginia Commonwealth University | book
-- judson | [Judson: Abstract Algebra: Theory and Applications (free)](https://abstract.ups.edu/) | University of Puget Sound | book
+- bookofproof | [Hammack: Book of Proof (free)](https://richardhammack.github.io/BookOfProof/) | Virginia Commonwealth University | book
+- judson | [Judson: Abstract Algebra: Theory and Applications (free)](https://judsonbooks.org/) | Thomas W. Judson | book
 - lebl | [Lebl: Basic Analysis (free)](https://www.jirka.org/ra/) | Oklahoma State University | book
 - mit18100 | [MIT 18.100A Real Analysis](https://ocw.mit.edu/courses/18-100a-real-analysis-fall-2020/) | MIT OpenCourseWare | course
 - mit18703 | [MIT 18.703 Modern Algebra](https://ocw.mit.edu/courses/18-703-modern-algebra-spring-2013/) | MIT OpenCourseWare | course

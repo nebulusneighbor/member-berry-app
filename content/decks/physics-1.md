@@ -12,7 +12,7 @@ description: Motion and its causes — units and vectors, kinematics, Newton's l
 - osup1 | [OpenStax University Physics Volume 1](https://openstax.org/details/books/university-physics-volume-1) | Open textbook | book
 - mit801 | [MIT 8.01SC Classical Mechanics](https://ocw.mit.edu/courses/8-01sc-classical-mechanics-fall-2016/) | MIT OpenCourseWare | course
 - khanphys | [Khan Academy: Physics](https://www.khanacademy.org/science/physics) | Khan Academy | course
-- hyperphys | [HyperPhysics](https://hyperphysics.phy-astr.gsu.edu/hbase/index.html) | Georgia State University | notes
+- hyperphys | [The Physics Classroom](https://www.physicsclassroom.com/) | The Physics Classroom | notes
 - feynman | [The Feynman Lectures on Physics, Vol. I](https://www.feynmanlectures.caltech.edu/I_toc.html) | Caltech | book
 
 # Units, dimensions and estimation {#units}

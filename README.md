@@ -3,24 +3,41 @@
 A study app for **learning** new topics and then **keeping** them, built directly on
 the learning-science evidence for spaced retrieval practice. It started with computer
 science from the [OSSU curriculum](https://github.com/ossu/computer-science) plus
-modern machine learning, and now also covers neuroanatomy and calculus.
+modern machine learning, and now covers the sciences, mathematics, statistics,
+premedical subjects, first aid, conversational Spanish and Hebrew, and advanced English,
+each split into graded levels.
 
 It runs as an installable web app (PWA) and is packaged as an **Android APK** by CI.
+The app icon is a blueberry (`resources/blueberry.svg`; `scripts/make-icons.sh`
+renders the web and Android launcher icons).
 
-| Topic deck | Source material | Concepts |
+| Subject | Levels | Concepts |
 |---|---|---|
-| Intro CS & Programming | OSSU Intro CS (MIT 6.100L) + Missing Semester | 13 |
-| Computer Systems & OS | OSSU Core systems (Nand2Tetris, OSTEP, Kurose & Ross) | 19 |
-| Data Structures & Algorithms | OSSU Core theory (Roughgarden, Algorithms 1–2) | 18 |
-| Math for CS | OSSU Core math (MIT 6.042J, 18.01) + linear algebra, Stat 110 | 19 |
-| ML & Modern Architectures | OSSU ML Specialization + supplementary (d2l, CS224N, key papers) | 26 |
-| Neuroanatomy | OpenStax A&P, Neuroscience Online, Gray's Anatomy plates + **3D brain atlas** | 26 |
-| Calculus 1 | OpenStax Calculus Vol. 1, MIT 18.01SC, Paul's Notes | 21 |
-| Calculus 2 | OpenStax Calculus Vol. 2, Paul's Notes, 3Blue1Brown (**3D solids of revolution**) | 23 |
+| Computer Science (OSSU + modern ML) | Intro CS, Systems & OS, DSA, Math for CS, ML & Modern Architectures | 95 |
+| Mathematics | 1 Algebra & Trig · 2 Calculus 1 · 3 Calculus 2 · 4 Multivariable & ODEs · 5 Probability & Statistics · 6 Proof & Higher Maths | 114 |
+| Statistics | 1 Applied statistics & choosing tests · 2 Experimental design · 3 Study designs & their methods | 52 |
+| Linear Algebra | 1 Vectors & systems · 2 Vector spaces & eigenvalues · 3 Spectral theory & applications | 42 |
+| Biology | 1 Foundations · 2 Cell & molecular · 3 Genetics, evolution & ecology | 67 |
+| Chemistry | 1 Atoms & bonds · 2 Equilibrium & energy · 3 Organic & biochemistry | 59 |
+| Physics | 1 Mechanics · 2 Waves, heat, E&M · 3 Modern physics | 53 |
+| Physiology | 1 Cells, nerves & muscle · 2 Heart, lungs & kidneys · 3 Digestion, hormones & integration | 47 |
+| Neuroscience | 1 Cellular & molecular · 2 Neuroanatomy (**3D brain atlas**) · 3 Sensory & motor · 4 Cognitive & clinical | 72 |
+| Medicine | 1 Foundations · 2 Common diseases by system · 3 Acute care & specialties | 50 |
+| First Aid | 1 Assessment, CPR & choking · 2 Injuries & emergencies · 3 Environmental & wilderness | 37 |
+| Spanish | A1 · A2 · B1 · B2 (tap bold Spanish to hear it) | 57 |
+| Hebrew | A1 · A2 · B1 · B2 (Hebrew script + transliteration, tap to hear) | 51 |
+| English Vocabulary | 1 Roots & academic words · 2 Precision & usage · 3 Sophisticated & literary | 36 |
+| English Grammar | 1 Core mechanics · 2 Sentence craft · 3 Style, punctuation & usage | 36 |
+
+Decks are grouped by subject on the Today page. **New decks start paused**: switch one
+on with its toggle, or set a goal on it, and it joins your sessions. Levels unlock in
+order because later levels list earlier concepts as prerequisites. Medicine and First
+Aid are study material, not medical advice or a substitute for certified training.
 
 Each concept has a short lesson, links back to the course or book it comes from, and
 several prompt variants (`pretest`, `recall`, `explain`, `apply`, `compare`). Lessons
-can include **pictures** (public-domain Gray's Anatomy plates, generated calculus plots)
+can include tables, **pronunciation** (in language decks, tap a bold word to hear it),
+**pictures** (public-domain Gray's Anatomy plates, generated calculus plots)
 and **interactive 3D**: a schematic brain you can rotate, X-ray, cut at the midline and
 quiz yourself on (`#/atlas`), and solids of revolution with a draggable disk, washer or
 shell slice. Tap any concept on a topic page to reread its lesson.

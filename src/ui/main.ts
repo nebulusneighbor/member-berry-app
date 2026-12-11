@@ -1014,8 +1014,12 @@ const speakLang = (deck: Deck) => (deck.lang ? ` data-speak-lang="${esc(deck.lan
 
 /** In language decks, bold text is target-language: mark it so a tap reads it aloud. */
 function markSpeakable(root: HTMLElement) {
-  if (!("speechSynthesis" in window)) return;
-  for (const el of root.querySelectorAll<HTMLElement>("[data-speak-lang] .md strong")) el.classList.add("speak");
+  const canSpeak = "speechSynthesis" in window;
+  for (const el of root.querySelectorAll<HTMLElement>("[data-speak-lang] .md strong")) {
+    // Each phrase takes its direction from its own text, so Hebrew punctuation stays put in English lines.
+    el.dir = "auto";
+    if (canSpeak) el.classList.add("speak");
+  }
 }
 
 function speak(text: string, lang: string) {

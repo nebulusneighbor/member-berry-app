@@ -9,6 +9,10 @@ id: dsa                       # kebab-case, unique
 title: Data Structures & Algorithms
 track: OSSU · Core theory     # where it sits in the curriculum
 description: One-line summary.
+subject: Computer Science     # optional: decks sharing a subject are grouped on Today
+level: 2                      # optional: positive integer, order within the subject
+start: paused                 # optional: new installs start with this deck turned off
+lang: es-ES                   # optional: language decks; **bold** text becomes tap-to-hear
 ---
 
 ## Resources
@@ -21,7 +25,8 @@ source: algo1                 # resource id from this deck
 requires: heaps, bfs-dfs      # learn these first (same deck), or other-deck/slug
 
 Explanation shown in the lesson. **Markdown subset**: paragraphs, lists,
-`inline code`, fenced code blocks, **bold**, *italic*, [links](https://…).
+`inline code`, fenced code blocks, **bold**, *italic*, ~~strikethrough~~ (for
+incorrect forms), [links](https://…) and pipe tables (`| a | b |` then `|---|---|`).
 
 ?pretest A question asked BEFORE the lesson (a guess is expected).
 = Its answer.
@@ -84,3 +89,17 @@ options, bad expressions, and image files that don't exist.
 - Prefer **why/how** prompts and applications over pure definitions, since they transfer better.
 - Use `?compare` for pairs that are easy to mix up (BFS/DFS, L1/L2, TLB miss vs page fault).
 - Use a `?pretest` question that a curious novice could reason about.
+
+## Subjects, levels and language decks
+
+- Decks with the same `subject` appear together under one heading on the Today page,
+  ordered by `level`. Graded series link levels with cross-deck `requires`
+  (e.g. `requires: physiology-1/action-potential`), so the planner only introduces a
+  level-2 concept once its level-1 prerequisites are learned.
+- `start: paused` keeps a deck out of sessions until it's switched on (deck toggle) or
+  given a goal. Existing users keep their own settings.
+- `lang` (a BCP 47 tag such as `es-ES`, `he-IL`, `en-US`) makes **bold** text in that
+  deck's lessons and answers speakable: tapping it reads it aloud with the device's
+  speech voices. In language decks, bold only target-language text and put English
+  glosses in *italics*.
+

@@ -10,7 +10,7 @@ description: Inside the cell in depth — thermodynamics of life, enzyme kinetic
 
 ## Resources
 - mboc | [Molecular Biology of the Cell (NCBI Bookshelf, 4th ed.)](https://www.ncbi.nlm.nih.gov/books/NBK21054/) | Alberts et al. | book
-- mit706 | [MIT 7.06 Cell Biology](https://ocw.mit.edu/courses/7-06-cell-biology-spring-2007/) | MIT OpenCourseWare | course
+- mit706 | [MIT 7.013 Introductory Biology](https://ocw.mit.edu/courses/7-013-introductory-biology-spring-2018/) | MIT OpenCourseWare | course
 - mit705 | [MIT 7.05 General Biochemistry](https://ocw.mit.edu/courses/7-05-general-biochemistry-spring-2020/) | MIT OpenCourseWare | course
 - osbio2 | [OpenStax Biology 2e](https://openstax.org/details/books/biology-2e) | Open textbook | book
 - ibio | [iBiology seminars](https://www.ibiology.org/) | iBiology | video
