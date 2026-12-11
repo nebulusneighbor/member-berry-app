@@ -66,3 +66,9 @@ test("markdown pipe tables render escaped, with inline formatting", () => {
   assert.match(html, /<td>1<\/td><td>2<\/td>/);
   assert.match(html, /<p>After<\/p>/);
 });
+
+test("markdown strikethrough marks incorrect forms", () => {
+  const html = renderMarkdown("Say **should have**, not ~~should of~~.");
+  assert.match(html, /<del>should of<\/del>/);
+  assert.match(html, /<strong>should have<\/strong>/);
+});
