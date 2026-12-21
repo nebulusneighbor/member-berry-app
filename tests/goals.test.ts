@@ -153,6 +153,19 @@ test("a goal blocked by another deck's prerequisite pulls that prerequisite in",
   assert.equal(plan.newConcepts[0], "pre/base");
 });
 
+test("studying one topic only never pulls in another deck's prerequisite", () => {
+  const pre = parseDeck(`---\nid: pre\ntitle: Pre\ntrack: T\ndescription: d\n---\n\n# Base {#base}\n\nB.\n\n?recall Q?\n= A.\n`);
+  const post = parseDeck(
+    `---\nid: post\ntitle: Post\ntrack: T\ndescription: d\n---\n\n# Built {#built}\nrequires: pre/base\n\nX.\n\n?recall Q?\n= A.\n\n# Free {#free}\n\nF.\n\n?recall Q?\n= A.\n`,
+  );
+  const idx = buildIndex([pre, post]);
+  const st = emptyState();
+  st.goals.topics.push(newTopicGoal(st, idx, "post", "learn", addDays(dayKey(T0), 1), T0));
+  const plan = planSession(st, idx, sched, T0, { deckFilter: ["post"] });
+  assert.ok(plan.newConcepts.length > 0);
+  assert.ok(plan.newConcepts.every((id) => id.startsWith("post/")), plan.newConcepts.join(","));
+});
+
 test("new concepts rotate across decks day to day", () => {
   const many = buildIndex(Array.from({ length: 5 }, (_, i) => deck(`d${i}`, 3)));
   const st = emptyState();

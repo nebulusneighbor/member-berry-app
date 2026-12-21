@@ -72,7 +72,8 @@ export function planSession(
   if (due.length >= settings.newItemBacklogLimit) newBudget = 0;
 
   const dayNumber = Math.round(Date.parse(today + "T12:00:00Z") / 86_400_000);
-  const newConcepts = pickNewConcepts(state, index, newBudget, deckOk, quotas, dayNumber);
+  // "Study this topic only" must never pull prerequisites in from other decks.
+  const newConcepts = pickNewConcepts(state, index, newBudget, deckOk, quotas, dayNumber, !opts.deckFilter);
   return { reviews, newConcepts, dueTotal: due.length };
 }
 
@@ -87,6 +88,7 @@ function pickNewConcepts(
   deckOk: (deckId: string) => boolean,
   quotas: Map<string, number> = new Map(),
   dayNumber = 0,
+  crossDeckPrereqs = true,
 ): string[] {
   if (budget <= 0) return [];
   const seen = (id: string) => {
@@ -116,6 +118,7 @@ function pickNewConcepts(
       for (const r of c.requires) {
         const pre = index.concepts.get(r);
         if (!pre || seen(r) || pickedSet.has(r)) continue;
+        if (!crossDeckPrereqs && !deckOk(pre.deckId)) continue;
         if (ready(pre)) return pre;
         const deeper = visit(pre, depth + 1);
         if (deeper) return deeper;
