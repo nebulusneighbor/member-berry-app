@@ -367,3 +367,26 @@ details.add-link summary { cursor: pointer; color: var(--accent); font-size: 0.9
 .tutor-head .on { color: var(--accent); }
 .tutor.min { top: auto; height: auto; }
 .tutor-busy { padding: 0 14px; margin: 0; }
+
+/* ---------- knowledge tests ---------- */
+.test-kind { display: flex; flex-direction: column; gap: 8px; }
+.test-kind p { margin: 4px 0 0; }
+.test-kind .toggle { display: flex; gap: 6px; align-items: center; margin-top: 8px; color: var(--text); }
+.test-kind > button { width: 100%; }
+.grades.three { grid-template-columns: repeat(3, 1fr); }
+.grade.conf-guess span, .grade.out-missed span { color: var(--again); }
+.grade.conf-unsure span, .grade.out-partial span { color: var(--hard); }
+.grade.conf-sure span, .grade.out-right span { color: var(--good); }
+.test-standings, .test-past, .test-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.test-standings li, .test-past li, .test-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 6px 8px; border-radius: 10px; background: var(--surface-2); }
+.test-list small { color: var(--muted); }
+.test-standings .up { color: var(--good); }
+.test-standings .down { color: var(--again); }
+.test-standings .flag { color: var(--hard); }
+.card.test-depth { border-color: var(--hard); }
+.card.test-space { border-color: var(--good); }
+.summary .big + .ghost { width: 100%; margin-top: 6px; }
+@media (max-width: 420px) { .tabs a { padding: 10px 7px; font-size: 0.9rem; } }
+.test-form label { min-width: 0; }
+.test-form select { min-width: 0; max-width: 100%; flex: 1 1 auto; }
+.test-depth h3, .test-space h3, .test-list + h3, .card > h3:first-child { margin-top: 0; }

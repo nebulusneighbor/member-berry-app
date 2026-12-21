@@ -81,6 +81,25 @@ The **Today** page works out what you need from what you've done recently:
 - **Weekly check-in**: rate last week and write what got in the way. A when-and-where
   study plan and your "why" are shown back to you.
 
+## Test: benchmark what you know
+
+The **Test** tab checks a topic (or a whole subject) and sorts it by how well you know it.
+Before each answer is shown you say how sure you are (Guessing / Unsure / Sure), then
+how you did (Missed / Partly / Got it). Keys 1–3 work for both.
+
+- **Benchmark**: a representative sample, with weak, middling and strong concepts in equal
+  measure, so scores can be compared over time. It uses explain/apply/compare variants
+  where a concept has them. It shows your score next to what the memory model expected,
+  and how often "sure" was right. Optional **placement** mixes in concepts you haven't
+  studied. Ones you get right and are sure of go straight into review.
+- **In-depth set**: concepts flagged by earlier tests (until a clean review clears the flag),
+  then the weakest by predicted recall, with the lesson open after each answer.
+- **Spacing check**: strong concepts checked early, so the ones you're sure of are pushed out.
+
+Every answer is a real review: missed → Again, partly or guessed → Hard, right but unsure →
+Good, right and sure → Easy. Results list **review in depth** and **more space** (with
+each concept's old → new review gap), and offer a one-tap drill of the in-depth set.
+
 ## Study time and understanding
 
 The app logs **active study time** per topic: it counts only while the app is visible

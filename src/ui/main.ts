@@ -7,6 +7,18 @@ import { DAY_MS } from "../core/memory.js";
 import { dayKey, deckSettingsFor, defaultDeckSettings, Scheduler } from "../core/scheduler.js";
 import { planSession, Session, type Step } from "../core/session.js";
 import {
+  benchmarkHistory,
+  buildTest,
+  depthQueue,
+  KnowledgeTest,
+  summarize,
+  type Confidence,
+  type Outcome,
+  type TestAnswer,
+  type TestKind,
+  type TestRecord,
+} from "../core/benchmark.js";
+import {
   activity,
   addDays,
   allGoalProgress,
@@ -62,6 +74,13 @@ interface Ctx {
   mine: string[];
   /** The "what I've reviewed" list is open in the session. */
   showLog: boolean;
+  /** Knowledge test in progress, and the confidence given on its current question. */
+  test: KnowledgeTest | null;
+  testConf: Confidence | null;
+  /** Test tab choices: "deck:<id>" or "subj:<name>", question count, placement. */
+  testScope: string | null;
+  testSize: number;
+  testPlacement: boolean;
 }
 
 // ---------- study-time tracking ----------
@@ -83,6 +102,10 @@ function currentBucket(): string | null {
   if (r.name === "deck") return r.arg ?? null;
   if (r.name === "concept") return ctx.index.concepts.get(r.arg ?? "")?.deckId ?? null;
   if (r.name === "atlas") return "neuroanatomy";
+  if (r.name === "quiz") {
+    const q = ctx.test;
+    return q && !q.done && q.current ? q.concept(q.current).deckId : null;
+  }
   return null;
 }
 
@@ -145,6 +168,11 @@ async function boot() {
       viewing: null,
       mine: [],
       showLog: false,
+      test: null,
+      testConf: null,
+      testScope: null,
+      testSize: 10,
+      testPlacement: false,
     };
     // The Claude chat stays open while navigating; it follows the page (see syncTutor).
     window.addEventListener("hashchange", () => render());
@@ -217,14 +245,17 @@ function render() {
     stats: viewStats,
     history: viewHistory,
     settings: viewSettings,
+    test: () => viewTest(r.arg),
+    quiz: viewQuiz,
+    testresult: () => viewTestResult(r.arg),
   };
   const body = (views[r.name] ?? viewHome)();
   const tab = (name: string, label: string) =>
     `<a href="#/${name}" class="${r.name === name ? "active" : ""}">${label}</a>`;
   const nav =
-    r.name === "session"
+    r.name === "session" || r.name === "quiz"
       ? ""
-      : `<nav class="tabs">${tab("home", "Today")}${tab("goals", "Goals")}${tab("stats", "Progress")}${tab("settings", "Settings")}</nav>`;
+      : `<nav class="tabs">${tab("home", "Today")}${tab("test", "Test")}${tab("goals", "Goals")}${tab("stats", "Progress")}${tab("settings", "Settings")}</nav>`;
   viewers?.disposeViewers();
   app().innerHTML = `<main>${body}</main>${nav}`;
   timeBucket = currentBucket();
@@ -664,6 +695,7 @@ function viewDeck(deckId: string): string {
     <p class="muted">${esc(deck.description)}</p>
     <div class="card row-actions">
       <button class="primary" data-action="start-deck" data-deck="${esc(deck.id)}">Study this topic only</button>
+      <a class="button" href="#/test/${encodeURIComponent(deck.id)}">📏 Test my knowledge</a>
       <label class="toggle"><input type="checkbox" data-setting="deck-enabled" data-deck="${esc(deck.id)}" ${
         ds.enabled ? "checked" : ""
       }> Include in daily sessions</label>
@@ -976,6 +1008,15 @@ function screenText(): string {
       const links = lectureLinks(c);
       if (links.length) lines.push(`Lecture material:\n${links.map((l) => `- ${l.title} (${l.origin}): ${l.url}`).join("\n")}`);
     }
+  } else if (r.name === "quiz" && ctx.test && !ctx.test.done && ctx.test.current) {
+    const q = ctx.test;
+    const c = q.concept(q.current!);
+    const p = q.prompt(q.current!);
+    lines.push(`Screen: knowledge test (${TEST_KIND_LABEL[q.record.kind]}), question ${q.pos + 1} of ${q.items.length}.`);
+    lines.push(`Topic: ${deckTitle(c.deckId)}. Concept: ${c.title}.`, `Question:\n${p.question}`);
+    lines.push(`Their typed answer so far: ${ctx.scratch.trim() || "(nothing typed)"}`);
+    if (ctx.revealed) lines.push(`They said they were: ${CONF_LABEL[ctx.testConf!]}.`, `Answer (revealed):\n${p.answer}`, `Lesson:\n${c.explanation}`);
+    else lines.push("This is a test: the answer is NOT revealed. Don't hint or give it away; it would spoil the benchmark.");
   } else if (r.name === "concept" && r.arg && ctx.index.concepts.has(r.arg)) {
     const c = ctx.index.concepts.get(r.arg)!;
     lines.push(`Screen: concept page for "${c.title}" (${deckTitle(c.deckId)}).`, `Lesson:\n${c.explanation}`);
@@ -994,7 +1035,7 @@ function screenText(): string {
       }
     }
   } else {
-    const names: Record<string, string> = { home: "Today page", goals: "Goals page", stats: "Progress page", settings: "Settings", atlas: "3D brain atlas" };
+    const names: Record<string, string> = { test: "Test page (knowledge tests)", quiz: "Test results", testresult: "Test results", home: "Today page", goals: "Goals page", stats: "Progress page", settings: "Settings", atlas: "3D brain atlas" };
     lines.push(`Screen: ${names[r.name] ?? r.name}.${s?.done ? " They just finished a study session." : ""}`);
   }
   return lines.join("\n\n");
@@ -1430,6 +1471,267 @@ function viewSettings(): string {
     <p class="muted small center">Member Berry v0.1 · content from OSSU and linked sources</p>`;
 }
 
+// ---------- knowledge tests (benchmark / in-depth / spacing) ----------
+
+const TEST_KIND_LABEL: Record<TestKind, string> = { benchmark: "Benchmark", depth: "In-depth set", space: "Spacing check" };
+const CONF_LABEL: Record<Confidence, string> = { guess: "Guessing", unsure: "Unsure", sure: "Sure" };
+const OUTCOME_LABEL: Record<Outcome, string> = { missed: "Missed it", partial: "Partly", right: "Got it" };
+
+/** "deck:<id>" or "subj:<name>" -> deck ids in scope. */
+function testScopeDecks(scope: string): string[] {
+  if (scope.startsWith("subj:")) {
+    const name = scope.slice(5);
+    return subjects(ctx.index).find((x) => x.subject === name)?.decks.map((d) => d.id) ?? [];
+  }
+  const id = scope.slice(5);
+  return ctx.index.decks.some((d) => d.id === id) ? [id] : [];
+}
+function testScopeLabel(scope: string): string {
+  return scope.startsWith("subj:") ? scope.slice(5) : deckTitle(scope.slice(5));
+}
+const studiedIn = (deckIds: string[]) =>
+  ctx.index.decks
+    .filter((d) => deckIds.includes(d.id))
+    .reduce((n, d) => n + d.concepts.filter((c) => ctx.state.items[c.id] && ctx.state.items[c.id].phase !== "new").length, 0);
+
+function defaultTestScope(): string {
+  // The topic studied most recently.
+  for (let i = ctx.state.log.length - 1; i >= 0; i--) {
+    const e = ctx.state.log[i];
+    if (e.kind === "review" && ctx.index.decks.some((d) => d.id === e.deckId)) return `deck:${e.deckId}`;
+  }
+  return `deck:${ctx.index.decks[0]?.id ?? ""}`;
+}
+
+function viewTest(arg?: string): string {
+  if (arg && ctx.index.decks.some((d) => d.id === arg)) ctx.testScope = `deck:${arg}`;
+  ctx.testScope ??= defaultTestScope();
+  const scope = ctx.testScope;
+  const decks = testScopeDecks(scope);
+  const now = Date.now();
+  const { state, index, scheduler } = ctx;
+  const seen = studiedIn(decks);
+  const total = index.decks.filter((d) => decks.includes(d.id)).reduce((n, d) => n + d.concepts.length, 0);
+  const size = ctx.testSize;
+  const counts = {
+    depth: buildTest(state, index, scheduler, now, { kind: "depth", decks, size: 200 }).length,
+    flagged: depthQueue(state, index, decks).length,
+    space: buildTest(state, index, scheduler, now, { kind: "space", decks, size: 200 }).length,
+  };
+  const opts = subjects(index)
+    .map(({ subject, decks: ds }) => {
+      const whole = ds.length > 1 ? `<option value="subj:${esc(subject)}" ${scope === `subj:${subject}` ? "selected" : ""}>All of ${esc(subject)}</option>` : "";
+      return `<optgroup label="${esc(subject)}">${whole}${ds
+        .map((d) => `<option value="deck:${esc(d.id)}" ${scope === `deck:${d.id}` ? "selected" : ""}>${esc(d.title)}</option>`)
+        .join("")}</optgroup>`;
+    })
+    .join("");
+
+  const kindCard = (kind: TestKind, icon: string, blurb: string, n: number, disabledNote: string) =>
+    `<div class="card test-kind">
+      <div><b>${icon} ${TEST_KIND_LABEL[kind]}</b><p class="muted small">${blurb}</p></div>
+      ${
+        n > 0
+          ? `<button class="${kind === "benchmark" ? "primary" : ""}" data-action="test-start" data-kind="${kind}">Start · ${Math.min(n, size)} question${Math.min(n, size) === 1 ? "" : "s"}</button>`
+          : `<span class="muted small">${disabledNote}</span>`
+      }
+    </div>`;
+
+  const benchN = seen + (ctx.testPlacement ? total - seen : 0);
+  const standings = index.decks
+    .filter((d) => decks.includes(d.id))
+    .map((d) => {
+      const hist = benchmarkHistory(state, d.id);
+      const last = hist.at(-1);
+      const prev = hist.at(-2);
+      const trend = last && prev ? ` <span class="${last.score >= prev.score ? "up" : "down"}">${last.score >= prev.score ? "▲" : "▼"} from ${pctTxt(prev.score)}</span>` : "";
+      const deep = depthQueue(state, index, [d.id]).length;
+      return `<li><a href="#/deck/${encodeURIComponent(d.id)}">${esc(d.title)}</a>
+        <span class="small">${last ? `<b>${pctTxt(last.score)}</b>${trend} · ${fmtAgo(now - last.t)}` : `<span class="muted">not benchmarked</span>`}${
+          deep ? ` · <span class="flag">${deep} to review in depth</span>` : ""
+        }</span></li>`;
+    })
+    .join("");
+
+  const past = [...state.tests]
+    .reverse()
+    .slice(0, 8)
+    .map((r) => {
+      const sm = summarize(r);
+      return `<li><a href="#/testresult/${r.t}">${esc(TEST_KIND_LABEL[r.kind])}: ${esc(r.label)}</a>
+        <span class="small muted">${pctTxt(sm.score)} · ${sm.n} q · ${fmtAgo(now - r.t)}</span></li>`;
+    })
+    .join("");
+
+  return `
+    <header class="top"><h1>Test</h1></header>
+    ${ctx.test && !ctx.test.done ? `<a class="card setup" href="#/quiz"><b>▶ Resume your ${TEST_KIND_LABEL[ctx.test.record.kind].toLowerCase()}</b><span class="muted small">${esc(ctx.test.record.label)}: ${ctx.test.items.length - ctx.test.pos} questions left</span></a>` : ""}
+    <p class="muted small">Check what you really know. Say how sure you are before you see each answer; that sorts the topic into what needs in-depth review and what can be spaced further apart. Every answer counts as a review.</p>
+    <div class="card form test-form">
+      <label>Topic <select data-test="scope">${opts}</select></label>
+      <label>Questions <select data-test="size">${[5, 10, 20, 30]
+        .map((n) => `<option value="${n}" ${n === size ? "selected" : ""}>${n}</option>`)
+        .join("")}</select></label>
+      <p class="muted small">${seen} of ${total} concepts studied in ${esc(testScopeLabel(scope))}.</p>
+    </div>
+    ${kindCard(
+      "benchmark",
+      "📏",
+      `A representative sample: weak, middling and strong concepts in equal measure, so your score is comparable from test to test.
+       <label class="toggle"><input type="checkbox" data-test="placement" ${ctx.testPlacement ? "checked" : ""}> Include concepts I haven't studied (placement: what you already know skips ahead)</label>`,
+      benchN,
+      "Study a few concepts here first, or turn on placement.",
+    )}
+    ${kindCard(
+      "depth",
+      "🔍",
+      `${counts.flagged ? `<b>${counts.flagged}</b> flagged by your tests, then` : "Your"} weakest concepts by predicted recall. Harder question variants, with the lesson open after each answer.`,
+      counts.depth,
+      "Nothing studied here yet.",
+    )}
+    ${kindCard(
+      "space",
+      "🌱",
+      "Strong concepts checked early. The ones you're sure of are pushed further out, freeing time for the weak spots.",
+      counts.space,
+      "No strong concepts here yet (recall ≥ 80%, at most one lapse).",
+    )}
+    ${standings ? `<h2 class="section">Benchmarks</h2><div class="card"><ul class="test-standings">${standings}</ul></div>` : ""}
+    ${past ? `<h2 class="section">Past tests</h2><div class="card"><ul class="test-past">${past}</ul></div>` : ""}`;
+}
+
+function startTest(kind: TestKind) {
+  const scope = ctx.testScope ?? defaultTestScope();
+  const decks = testScopeDecks(scope);
+  const now = Date.now();
+  const items = buildTest(ctx.state, ctx.index, ctx.scheduler, now, {
+    kind,
+    decks,
+    size: ctx.testSize,
+    placement: kind === "benchmark" && ctx.testPlacement,
+  });
+  if (!items.length) {
+    alert("Nothing to test here yet.");
+    return;
+  }
+  ctx.test = new KnowledgeTest(ctx.state, ctx.index, ctx.scheduler, items, { kind, decks, label: testScopeLabel(scope) });
+  ctx.testConf = null;
+  ctx.revealed = false;
+  ctx.scratch = "";
+  ctx.shownAt = now;
+  go("#/quiz");
+}
+
+function viewQuiz(): string {
+  const q = ctx.test;
+  if (!q) return `<div class="card"><p>No test running.</p><a class="button" href="#/test">Back</a></div>`;
+  if (q.done) return testResultHtml(q.record, true);
+  const item = q.current!;
+  const c = q.concept(item);
+  const p = q.prompt(item);
+  const deck = ctx.index.decks.find((d) => d.id === c.deckId)!;
+  const pct = Math.round((100 * q.pos) / q.items.length);
+  const mine = ctx.scratch.trim() ? `<div class="mine"><div class="label">Your answer</div><div class="pre">${esc(ctx.scratch.trim())}</div></div>` : "";
+  const body = !ctx.revealed
+    ? `<textarea class="scratch" rows="3" placeholder="Type your answer (optional)">${esc(ctx.scratch)}</textarea>
+       <p class="hint">How sure are you? (picking one shows the answer)</p>
+       <div class="grades three">${(["guess", "unsure", "sure"] as Confidence[])
+         .map((k, i) => `<button class="grade conf-${k}" data-action="test-conf" data-conf="${k}"><span>${CONF_LABEL[k]}</span><small>${i + 1}</small></button>`)
+         .join("")}</div>`
+    : `${mine}<div class="answer"><div class="label">Answer</div><div class="md">${md(p.answer)}</div></div>
+       <details class="lesson" ${q.record.kind === "depth" ? "open" : ""}><summary>📖 The lesson</summary><div class="md">${md(c.explanation)}</div></details>
+       <p class="hint">You said: <b>${CONF_LABEL[ctx.testConf!]}</b>. How did you do?</p>
+       <div class="grades three">${(["missed", "partial", "right"] as Outcome[])
+         .map((o, i) => `<button class="grade out-${o}" data-action="test-out" data-out="${o}"><span>${OUTCOME_LABEL[o]}</span><small>${i + 1}</small></button>`)
+         .join("")}</div>`;
+  return `
+    <header class="session-top">
+      <button class="ghost small" data-action="test-quit">✕</button>
+      <div class="progress"><span style="width:${pct}%"></span></div>
+      <span class="count">${q.items.length - q.pos}</span>
+    </header>
+    <div class="chips"><span class="chip step-recall">${TEST_KIND_LABEL[q.record.kind]}</span><span class="chip">${esc(deck.title)}</span>${
+      item.isNew ? `<span class="chip step-pretest">Not studied yet</span>` : ""
+    }</div>
+    <article class="card study-card"${speakLang(deck)}>
+      <div class="concept-title">${esc(c.title)}</div>
+      <div class="question md">${md(p.question)}</div>
+      ${body}
+    </article>`;
+}
+
+function gapTxt(a: TestAnswer): string {
+  if (a.grade === null) return "left for its lesson";
+  const after = a.gapAfter === null ? "—" : fmtInterval(a.gapAfter);
+  if (a.gapBefore === null) return `next in ${after}`;
+  return `${a.gapBefore < 0.01 ? "was due now" : `was due in ${fmtInterval(a.gapBefore)}`} → ${after}`;
+}
+
+function testResultHtml(rec: TestRecord, live: boolean): string {
+  const sm = summarize(rec);
+  const row = (a: TestAnswer) => {
+    const c = ctx.index.concepts.get(a.conceptId);
+    return `<li><a href="#/concept/${encodeURIComponent(a.conceptId)}">${esc(c?.title ?? a.conceptId)}</a>
+      <small>${CONF_LABEL[a.confidence].toLowerCase()} · ${OUTCOME_LABEL[a.outcome].toLowerCase()} · ${gapTxt(a)}</small></li>`;
+  };
+  const drillIds = sm.depth.filter((a) => a.grade !== null).map((a) => a.conceptId);
+  const cmp =
+    sm.expected === null || sm.score === null
+      ? ""
+      : `<p class="muted small">The memory model expected about ${pctTxt(sm.expected)}. ${
+          sm.score > sm.expected + 0.1
+            ? "You know this better than your review history suggests."
+            : sm.score < sm.expected - 0.1
+              ? "You know this less well than your review history suggests; the in-depth set below is where to spend time."
+              : "That matches how you've been reviewing."
+        }</p>`;
+  const calib =
+    sm.sureRight === null
+      ? ""
+      : `<p class="muted small">When you said “sure” you were right ${pctTxt(sm.sureRight)} of the time${sm.sureRight < 0.8 ? ": be a little more sceptical of that feeling" : ""}.</p>`;
+  const section = (title: string, note: string, xs: TestAnswer[], cls: string) =>
+    xs.length ? `<div class="card ${cls}"><h3>${title} <span class="muted small">${xs.length}</span></h3><p class="muted small">${note}</p><ul class="test-list">${xs.map(row).join("")}</ul></div>` : "";
+  return `
+    <div class="card summary"><h2>${TEST_KIND_LABEL[rec.kind]}: ${esc(rec.label)}</h2>
+      <div class="today-nums">
+        <div><b>${pctTxt(sm.score)}</b><span>score</span></div>
+        <div><b>${sm.depth.length}</b><span>review in depth</span></div>
+        <div><b>${sm.space.length}</b><span>more space</span></div>
+      </div>
+      ${cmp}${calib}
+      ${drillIds.length ? `<button class="primary big" data-action="drill" data-ids="${esc(drillIds.join(","))}">🔍 Drill the in-depth set now</button>` : ""}
+      <button class="${drillIds.length ? "ghost" : "primary big"}" data-action="test-done">${live ? "Done" : "Back to tests"}</button>
+    </div>
+    ${section("🔍 Review in depth", "Missed, partly right, or right by guessing. These come back soon; read the lesson and use the drill.", sm.depth, "test-depth")}
+    ${section("🌱 More space", "Right and sure. Graded Easy, so their reviews spread further apart.", sm.space, "test-space")}
+    ${section("Steady", "Right but unsure. Kept on their normal schedule.", sm.steady, "")}`;
+}
+
+function viewTestResult(arg?: string): string {
+  const rec = ctx.state.tests.find((r) => String(r.t) === arg);
+  if (!rec) return `<div class="card"><p>Test not found.</p><a class="button" href="#/test">Back</a></div>`;
+  return `<header class="top"><a href="#/test" class="back">‹</a><h1>Test result</h1></header>${testResultHtml(rec, false)}`;
+}
+
+function testConfidence(conf: Confidence) {
+  ctx.testConf = conf;
+  ctx.revealed = true;
+  render();
+}
+
+function testOutcome(out: Outcome) {
+  const q = ctx.test;
+  if (!q || q.done || !ctx.testConf) return;
+  q.answer(ctx.testConf, out, Date.now() - ctx.shownAt);
+  q.commit();
+  save();
+  ctx.testConf = null;
+  ctx.revealed = false;
+  ctx.scratch = "";
+  ctx.shownAt = Date.now();
+  render();
+}
+
 // ---------- actions ----------
 
 function startSession(opts: { deckFilter?: string[]; extraNew?: number; focus?: string[] } = {}) {
@@ -1521,7 +1823,25 @@ function onClick(e: Event) {
       return startSession({ extraNew: 3 });
     case "start-deck":
       return startSession({ deckFilter: [el.dataset.deck!], extraNew: 0 });
+    case "test-start":
+      return startTest(el.dataset.kind as TestKind);
+    case "test-conf":
+      return testConfidence(el.dataset.conf as Confidence);
+    case "test-out":
+      return testOutcome(el.dataset.out as Outcome);
+    case "test-quit":
+      if (!ctx.test || ctx.test.done || confirm("End this test? Answers so far are kept.")) {
+        const q = ctx.test;
+        ctx.test = null;
+        if (q?.record.answers.length) return go(`#/testresult/${q.record.t}`);
+        go("#/test");
+      }
+      return;
+    case "test-done":
+      ctx.test = null;
+      return go("#/test");
     case "drill":
+      ctx.test = null;
       return startSession({ focus: (el.dataset.ids ?? "").split(",").filter(Boolean) });
     case "time-range": {
       const y = window.scrollY;
@@ -1675,6 +1995,15 @@ function onChange(e: Event) {
     if (k === "apiKey") render();
     return;
   }
+  if (el.dataset.test) {
+    if (el.dataset.test === "scope") ctx.testScope = el.value;
+    else if (el.dataset.test === "size") ctx.testSize = clampInt(el.value, 1, 100);
+    else if (el.dataset.test === "placement") ctx.testPlacement = (el as HTMLInputElement).checked;
+    const y = window.scrollY;
+    render();
+    window.scrollTo(0, y);
+    return;
+  }
   if (el.dataset.actionChange === "import") {
     void importBackup(el as HTMLInputElement);
     return;
@@ -1708,6 +2037,15 @@ function onChange(e: Event) {
 }
 
 function onKey(e: KeyboardEvent) {
+  if (route().name === "quiz" && ctx.test && !ctx.test.done) {
+    if ((e.target as HTMLElement).closest("textarea, input, select, button, #tutor")) return;
+    const k = Number(e.key);
+    if (k >= 1 && k <= 3) {
+      if (!ctx.revealed) testConfidence((["guess", "unsure", "sure"] as Confidence[])[k - 1]);
+      else testOutcome((["missed", "partial", "right"] as Outcome[])[k - 1]);
+    }
+    return;
+  }
   if (route().name !== "session" || !ctx.session) return;
   if ((e.target as HTMLElement).closest("textarea, input, select, button, .viewer3d, #tutor")) return;
   if (e.key === "Escape") document.querySelector(".figure.zoomed")?.classList.remove("zoomed");

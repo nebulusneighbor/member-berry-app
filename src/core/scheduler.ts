@@ -82,6 +82,7 @@ export function emptyState(): AppState {
     checkins: [],
     links: {},
     time: {},
+    tests: [],
   };
 }
 

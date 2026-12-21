@@ -1,6 +1,8 @@
 // Core domain types. Kept framework-free so the engine can run in the browser,
 // in Node (tests, build scripts), and later inside a native Android shell.
 
+import type { TestRecord } from "./benchmark.js";
+
 /** One way of asking about a concept. Rotating variants promotes transfer. */
 export type PromptKind = "pretest" | "recall" | "explain" | "apply" | "compare";
 
@@ -186,4 +188,6 @@ export interface AppState {
   links: Record<string, UserLink[]>;
   /** Day key -> deck id (or "_app") -> active milliseconds in the app (see time.ts). */
   time: Record<string, Record<string, number>>;
+  /** Knowledge tests taken (see benchmark.ts). */
+  tests: TestRecord[];
 }
