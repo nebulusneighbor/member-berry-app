@@ -81,8 +81,8 @@ test("answers reschedule: sure+right spaces out, misses come back and get flagge
   assert.equal(sm.score, 0.5);
   assert.equal(sm.space.length, 1);
   assert.equal(sm.depth.length, 1);
-  // The in-depth set leads with flagged concepts.
-  assert.equal(buildTest(st, index, sched, T0 + 1000, { kind: "depth", decks: ["aa"], size: 3 })[0].conceptId, "aa/c7");
+  // Flagged concepts take the in-depth set's places first (order within the set is shuffled).
+  assert.deepEqual(buildTest(st, index, sched, T0 + 1000, { kind: "depth", decks: ["aa"], size: 1 }).map((i) => i.conceptId), ["aa/c7"]);
   // A clean review afterwards clears the flag.
   sched.grade(st, index.concepts.get("aa/c7")!, 3, T0 + DAY_MS, { promptId: null, kind: "review" });
   assert.deepEqual(depthQueue(st, index, ["aa"]), []);
