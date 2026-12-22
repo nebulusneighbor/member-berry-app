@@ -63,6 +63,9 @@ following Cepeda et al. (2008). The **Progress** tab shows a calibration table:
 predicted recall vs. what actually happened. See [docs/LEARNING_SCIENCE.md](docs/LEARNING_SCIENCE.md)
 for the research behind each feature.
 
+**Study this topic only** (on a topic page) always works. If nothing there is due, it
+goes ahead of schedule: early reviews, weakest memory first, plus up to 3 new concepts.
+
 ## Goals, pace and accountability
 
 The **Today** page works out what you need from what you've done recently:

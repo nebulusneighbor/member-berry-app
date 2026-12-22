@@ -166,6 +166,39 @@ test("studying one topic only never pulls in another deck's prerequisite", () =>
   assert.ok(plan.newConcepts.every((id) => id.startsWith("post/")), plan.newConcepts.join(","));
 });
 
+test("a chosen topic can be studied even when it is up to date", () => {
+  const idx = buildIndex([deck("one", 5), deck("two", 5)]);
+  const st = emptyState();
+  st.settings.newPerDay = 0;
+  const learned = ["one/c0", "one/c1"];
+  learned.forEach((id, i) => {
+    sched.grade(st, idx.concepts.get(id)!, 3, T0 - (i + 1) * 3_600_000, { promptId: null, kind: "review" });
+  });
+  const normal = planSession(st, idx, sched, T0, { deckFilter: ["one"] });
+  assert.equal(normal.reviews.length + normal.newConcepts.length, 0, "nothing scheduled");
+
+  const plan = planSession(st, idx, sched, T0, { deckFilter: ["one"], ahead: true });
+  assert.equal(plan.ahead, true);
+  assert.deepEqual(plan.reviews, ["one/c1", "one/c0"], "weakest memory first");
+  assert.equal(plan.newConcepts.length, 3);
+  assert.ok(plan.newConcepts.every((id) => id.startsWith("one/")));
+
+  // Due items still take the normal path.
+  st.items["one/c0"].due = T0 - 1;
+  const due = planSession(st, idx, sched, T0, { deckFilter: ["one"], ahead: true });
+  assert.deepEqual(due.reviews, ["one/c0"]);
+  assert.ok(!due.ahead);
+});
+
+test("a chosen topic opens even if all of it waits on another deck", () => {
+  const pre = parseDeck(`---\nid: pre\ntitle: Pre\ntrack: T\ndescription: d\n---\n\n# Base {#base}\n\nB.\n\n?recall Q?\n= A.\n`);
+  const post = parseDeck(
+    `---\nid: post\ntitle: Post\ntrack: T\ndescription: d\n---\n\n# Built {#built}\nrequires: pre/base\n\nX.\n\n?recall Q?\n= A.\n`,
+  );
+  const plan = planSession(emptyState(), buildIndex([pre, post]), sched, T0, { deckFilter: ["post"], ahead: true });
+  assert.deepEqual(plan.newConcepts, ["post/built"]);
+});
+
 test("new concepts rotate across decks day to day", () => {
   const many = buildIndex(Array.from({ length: 5 }, (_, i) => deck(`d${i}`, 3)));
   const st = emptyState();

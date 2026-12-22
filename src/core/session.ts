@@ -28,7 +28,12 @@ export interface SessionPlan {
   reviews: string[];
   newConcepts: string[];
   dueTotal: number;
+  /** True when nothing was due and the topic is being studied ahead of schedule. */
+  ahead?: boolean;
 }
+
+/** New concepts offered when a topic is studied ahead of schedule. */
+const AHEAD_NEW = 3;
 
 /** Choose what to study now: the most at-risk due items, then a few new ones. */
 export function planSession(
@@ -36,7 +41,7 @@ export function planSession(
   index: ContentIndex,
   scheduler: Scheduler,
   now: number,
-  opts: { maxNew?: number; deckFilter?: string[]; focus?: string[] } = {},
+  opts: { maxNew?: number; deckFilter?: string[]; focus?: string[]; ahead?: boolean } = {},
 ): SessionPlan {
   const { settings } = state;
   // A focus drill reviews exactly the given (already seen) concepts, due or not.
@@ -74,7 +79,37 @@ export function planSession(
   const dayNumber = Math.round(Date.parse(today + "T12:00:00Z") / 86_400_000);
   // "Study this topic only" must never pull prerequisites in from other decks.
   const newConcepts = pickNewConcepts(state, index, newBudget, deckOk, quotas, dayNumber, !opts.deckFilter);
+  // An explicitly chosen topic can always be studied, even when it is up to date.
+  if (opts.ahead && !reviews.length && !newConcepts.length) return planAhead(state, index, scheduler, now, deckOk);
   return { reviews, newConcepts, dueTotal: due.length };
+}
+
+/**
+ * Nothing is due: a few new concepts beyond today's allowance, plus early reviews
+ * of what has been learned, weakest memory first (so repeat sessions rotate).
+ */
+function planAhead(
+  state: AppState,
+  index: ContentIndex,
+  scheduler: Scheduler,
+  now: number,
+  deckOk: (deckId: string) => boolean,
+): SessionPlan {
+  const reviews = index.decks
+    .filter((d) => deckOk(d.id))
+    .flatMap((d) => d.concepts)
+    .map((c) => state.items[c.id])
+    .filter((it): it is ItemState => it !== undefined && it.phase !== "new")
+    .map((it) => ({ id: it.conceptId, r: scheduler.retrievability(it, now) }))
+    .sort((a, b) => a.r - b.r)
+    .slice(0, state.settings.maxReviewsPerSession)
+    .map((x) => x.id);
+  let newConcepts = pickNewConcepts(state, index, AHEAD_NEW, deckOk, new Map(), 0, false);
+  // Everything is waiting on another topic: the learner chose this one, so let them in.
+  if (!reviews.length && !newConcepts.length) {
+    newConcepts = pickNewConcepts(state, index, AHEAD_NEW, deckOk, new Map(), 0, false, true);
+  }
+  return { reviews, newConcepts, dueTotal: 0, ahead: true };
 }
 
 /**
@@ -89,6 +124,7 @@ function pickNewConcepts(
   quotas: Map<string, number> = new Map(),
   dayNumber = 0,
   crossDeckPrereqs = true,
+  ignoreOtherDecks = false,
 ): string[] {
   if (budget <= 0) return [];
   const seen = (id: string) => {
@@ -99,7 +135,11 @@ function pickNewConcepts(
   const queues = decks.map((d) => d.concepts.filter((c) => !seen(c.id)));
   const picked: string[] = [];
   const pickedSet = new Set<string>();
-  const ready = (c: Concept) => c.requires.every((r) => seen(r) || pickedSet.has(r) || !index.concepts.has(r));
+  const ready = (c: Concept) => 
+    c.requires.every((r) => {
+      const pre = index.concepts.get(r);
+      return !pre || seen(r) || pickedSet.has(r) || (ignoreOtherDecks && !deckOk(pre.deckId));
+    });
   const take = (c: Concept) => {
     for (const q of queues) {
       const i = q.indexOf(c);

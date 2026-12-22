@@ -690,6 +690,7 @@ function viewDeck(deckId: string): string {
     )
     .join("");
   const deckGoal = allGoalProgress(ctx.state, ctx.index, now).find((p) => p.goal.deckId === deck.id);
+  const ahead = planSession(ctx.state, ctx.index, ctx.scheduler, now, { deckFilter: [deck.id], ahead: true }).ahead;
   return `
     <header class="top"><a href="#/home" class="back">‹</a><h1>${esc(deck.title)}</h1></header>
     <p class="muted">${esc(deck.description)}</p>
@@ -700,6 +701,7 @@ function viewDeck(deckId: string): string {
         ds.enabled ? "checked" : ""
       }> Include in daily sessions</label>
       ${deck.explore === "brain" ? `<a class="button" href="#/atlas">🧠 Explore the 3D brain atlas</a>` : ""}
+      ${ahead ? `<p class="muted small">You're up to date here. Studying now goes ahead of schedule: early reviews, weakest first, plus a few new concepts if any are left.</p>` : ""}
     </div>
     ${deckGoal ? goalProgressHtml(deckGoal) : `<a class="button wide" href="#/goals/${encodeURIComponent(deck.id)}">🎯 Set a goal for this topic</a>`}
     ${(() => {
@@ -1734,10 +1736,14 @@ function testOutcome(out: Outcome) {
 
 // ---------- actions ----------
 
-function startSession(opts: { deckFilter?: string[]; extraNew?: number; focus?: string[] } = {}) {
+function startSession(opts: { deckFilter?: string[]; extraNew?: number; focus?: string[]; ahead?: boolean } = {}) {
   const now = Date.now();
   const { state, index, scheduler } = ctx;
-  let plan = planSession(state, index, scheduler, now, { deckFilter: opts.deckFilter, focus: opts.focus });
+  let plan = planSession(state, index, scheduler, now, {
+    deckFilter: opts.deckFilter,
+    focus: opts.focus,
+    ahead: opts.ahead,
+  });
   if (opts.extraNew) {
     // Temporarily raise today's allowance for an explicit "learn more" request.
     const saved = state.settings.newPerDay;
@@ -1822,7 +1828,7 @@ function onClick(e: Event) {
     case "start-extra":
       return startSession({ extraNew: 3 });
     case "start-deck":
-      return startSession({ deckFilter: [el.dataset.deck!], extraNew: 0 });
+      return startSession({ deckFilter: [el.dataset.deck!], ahead: true });
     case "test-start":
       return startTest(el.dataset.kind as TestKind);
     case "test-conf":
